@@ -1,0 +1,72 @@
+name: Build iOS IPA (VocabWidget)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode Project
+        run: |
+          xcodegen generate
+          ls -la VocabWidget.xcodeproj
+
+      - name: Build Unsigned iOS App & Widget Extension
+        run: |
+          xcodebuild \
+            -project VocabWidget.xcodeproj \
+            -scheme VocabWidget \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package VocabWidget.ipa
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VocabWidget.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: VocabWidget.app not found!"
+            exit 1
+          fi
+
+          echo "Checking embedded Widget Extension..."
+          ls -la "$APP_PATH/PlugIns/"
+
+          rm -rf build/ipa_staging
+          mkdir -p build/ipa_staging/Payload
+          cp -R "$APP_PATH" build/ipa_staging/Payload/VocabWidget.app
+
+          cd build/ipa_staging
+          zip -r -y ../VocabWidget.ipa Payload
+          cd ../..
+          ls -lh build/VocabWidget.ipa
+
+      - name: Upload VocabWidget.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VocabWidget-iOS-IPA
+          path: build/VocabWidget.ipa
+          retention-days: 30

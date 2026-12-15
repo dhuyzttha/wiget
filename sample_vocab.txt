@@ -1,0 +1,13 @@
+# File từ vựng mẫu cho VocabWidget
+# Định dạng chuẩn: Từ vựng ( loại từ ) : nghĩa của từ - giải thích (tuỳ chọn)
+
+Eloquent (adj.) : Hùng biện - Diễn đạt lưu loát, cuốn hút và đầy sức thuyết phục.
+Resilient (adj.) : Kiên cường - Nhanh chóng đứng dậy và phục hồi mạnh mẽ sau nghịch cảnh.
+Ubiquitous (adj.) : Có mặt ở khắp nơi - Xuất hiện phổ biến đến mức ở đâu cũng thấy.
+Pragmatic (adj.) : Thực tế - Giải quyết vấn đề dựa trên tính khả thi thay vì lý thuyết suông.
+Serendipity (n.) : Cơ duyên bất ngờ - Sự tình cờ may mắn khám phá điều tuyệt vời.
+Meticulous (adj.) : Tỉ mỉ, kỹ lưỡng - Chú tâm tuyệt đối đến từng chi tiết nhỏ nhất.
+Ephemeral (adj.) : Phù du, thoáng qua - Chỉ tồn tại trong khoảng thời gian rất ngắn ngủi.
+Candid (adj.) : Thẳng thắn, bộc trực - Nói ra suy nghĩ chân thành không vòng vo.
+Tenacious (adj.) : Bền bỉ, ngoan cường - Giữ vững quyết tâm và không dễ bỏ cuộc.
+Equanimity (n.) : Sự điềm tĩnh - Giữ tâm thế cân bằng vững vàng giữa khó khăn.

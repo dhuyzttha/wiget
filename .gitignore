@@ -1,0 +1,5 @@
+build/
+VocabWidget.xcodeproj/
+.DS_Store
+*.ipa
+DerivedData/
