@@ -223,6 +223,13 @@ private struct CleanWidgetHeroCard: View {
                         .font(.subheadline)
                         .foregroundColor(theme.secondaryTextColor)
                 }
+
+                if settings.showPhonetic && !word.phonetic.isEmpty {
+                    Text(word.phonetic)
+                        .font(.caption)
+                        .foregroundColor(theme.secondaryTextColor)
+                        .lineLimit(1)
+                }
             }
 
             Text(word.meaning)

@@ -31,10 +31,13 @@ struct AddVocabView: View {
     // Manual input state
     @State private var manualText: String = ""
     @State private var manualLevel: CEFRLevel = .custom
+    @State private var isEnrichingManual: Bool = false
+    @State private var enrichProgressText: String = ""
 
     // File .txt & URL state
     @State private var showFileImporter: Bool = false
     @State private var fileLevel: CEFRLevel = .custom
+    @State private var isEnrichingFile: Bool = false
     @State private var fileMessage: String?
     @State private var fileError: String?
     @State private var remoteURLText: String = ""
@@ -77,7 +80,7 @@ struct AddVocabView: View {
         }
     }
 
-    // MARK: - Mode 1: CEFR B1–C2
+    // MARK: - Mode 1: CEFR B1–C2 (Oxford 5000 + Octanove CEFR-J)
 
     private var cefrSection: some View {
         let curatedPack = VocabStorage.shared.loadBundledCEFRWords(level: selectedLevel)
@@ -135,11 +138,11 @@ struct AddVocabView: View {
                     if isLoadingOnline {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Đang tìm & dịch \(progressCurrent)/\(progressTotal): \(currentFetchingWord)...")
+                            Text("Đang tải \(progressCurrent)/\(progressTotal): \(currentFetchingWord)...")
                                 .font(.subheadline)
                         }
                     } else {
-                        Label("Tự tìm & tải \(batchSize) từ \(selectedLevel.rawValue) mới trên mạng", systemImage: "icloud.and.arrow.down")
+                        Label("Tải \(batchSize) từ \(selectedLevel.rawValue) chuẩn Oxford / CEFR-J", systemImage: "icloud.and.arrow.down")
                             .font(.subheadline.weight(.semibold))
                     }
                 }
@@ -158,7 +161,7 @@ struct AddVocabView: View {
             } header: {
                 Text("\(selectedLevel.displayTitle) · Đang có \(ownedCount) từ")
             } footer: {
-                Text("Mở rộng nguồn tìm kiếm trên 40+ chủ đề theo dải tần suất \(selectedLevel.rawValue), tải song song siêu nhanh và tự động xoá mọi từ bị trùng.")
+                Text("Nguồn học thuật uy tín: Oxford 5000 (B1–C1) & Octanove CEFR-J (C1–C2) với hơn 5.000 từ. 100% từ tải về đều có phiên âm IPA, ví dụ/cách dùng và tự động xoá từ trùng.")
             }
 
             Section("Tra nhanh 1 từ bất kỳ") {
@@ -183,8 +186,15 @@ struct AddVocabView: View {
 
                 if let found = lookedUpWord {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(found.formattedHeadword)
-                            .font(.headline)
+                        HStack(spacing: 6) {
+                            Text(found.formattedHeadword)
+                                .font(.headline)
+                            if !found.phonetic.isEmpty {
+                                Text(found.phonetic)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
                         Text(found.meaning)
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(.accentColor)
@@ -208,7 +218,7 @@ struct AddVocabView: View {
         }
     }
 
-    // MARK: - Mode 2: Manual Input
+    // MARK: - Mode 2: Manual Input (Auto-enriches missing IPA & Usage)
 
     private var manualSection: some View {
         Form {
@@ -235,7 +245,7 @@ struct AddVocabView: View {
             } header: {
                 Text("Nhập 1 hoặc nhiều dòng")
             } footer: {
-                Text("Cú pháp: Từ vựng ( loại từ ) : nghĩa của từ. Có thể thêm giải thích sau dấu \"-\" hoặc \"|\".")
+                Text("Cú pháp: Từ vựng ( loại từ ) : nghĩa của từ. Nếu thiếu phiên âm IPA hoặc cách dùng, hệ thống sẽ tự tra Oxford/Từ điển để bổ sung trước khi lưu.")
             }
 
             Section {
@@ -246,21 +256,27 @@ struct AddVocabView: View {
                 }
 
                 Button {
-                    let added = store.addWords(livePreview.words)
-                    if added > 0 {
-                        manualText = ""
-                    }
+                    Task { await saveManualWordsWithEnrichment() }
                 } label: {
-                    Text("Lưu vào kho & cập nhật Widget")
-                        .font(.headline)
+                    if isEnrichingManual {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(enrichProgressText.isEmpty ? "Đang bổ sung phiên âm & cách dùng..." : enrichProgressText)
+                                .font(.subheadline)
+                        }
                         .frame(maxWidth: .infinity)
+                    } else {
+                        Text("Lưu vào kho & cập nhật Widget")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                .disabled(livePreview.words.isEmpty)
+                .disabled(livePreview.words.isEmpty || isEnrichingManual)
             }
         }
     }
 
-    // MARK: - Mode 3: .txt File & URL
+    // MARK: - Mode 3: .txt File & URL (Auto-enriches missing IPA & Usage)
 
     private var fileSection: some View {
         Form {
@@ -274,9 +290,18 @@ struct AddVocabView: View {
                 Button {
                     showFileImporter = true
                 } label: {
-                    Label("Chọn file .txt từ iPhone (Files)", systemImage: "doc.text.fill")
-                        .font(.headline)
+                    if isEnrichingFile {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(enrichProgressText.isEmpty ? "Đang bổ sung phiên âm & cách dùng..." : enrichProgressText)
+                                .font(.subheadline)
+                        }
+                    } else {
+                        Label("Chọn file .txt từ iPhone (Files)", systemImage: "doc.text.fill")
+                            .font(.headline)
+                    }
                 }
+                .disabled(isEnrichingFile)
 
                 if let msg = fileMessage {
                     Text(msg)
@@ -291,7 +316,7 @@ struct AddVocabView: View {
             } header: {
                 Text("Nhập file .txt")
             } footer: {
-                Text("Mỗi dòng theo mẫu: Từ vựng ( loại từ ) : nghĩa của từ")
+                Text("Mỗi dòng theo mẫu: Từ vựng ( loại từ ) : nghĩa của từ. App tự bổ sung phiên âm IPA & ví dụ cách dùng cho các từ còn thiếu.")
             }
 
             Section("Tải file .txt từ đường link") {
@@ -306,7 +331,7 @@ struct AddVocabView: View {
                     if isDownloadingURL {
                         HStack {
                             ProgressView()
-                            Text("Đang tải...")
+                            Text("Đang tải & bổ sung phiên âm...")
                         }
                     } else {
                         Label("Tải & nhập từ link", systemImage: "link")
@@ -374,6 +399,27 @@ struct AddVocabView: View {
         isLookingUp = false
     }
 
+    private func saveManualWordsWithEnrichment() async {
+        let parsed = livePreview.words
+        guard !parsed.isEmpty else { return }
+
+        isEnrichingManual = true
+        enrichProgressText = "Đang bổ sung phiên âm & cách dùng..."
+
+        let enriched = await OnlineVocabService.shared.enrichMissingPhoneticAndUsage(for: parsed) { done, total, word in
+            Task { @MainActor in
+                self.enrichProgressText = "Đang tra IPA (\(done)/\(total)): \(word)..."
+            }
+        }
+
+        let added = store.addWords(enriched)
+        if added > 0 {
+            manualText = ""
+        }
+        isEnrichingManual = false
+        enrichProgressText = ""
+    }
+
     private func handleFileImport(_ result: Result<[URL], Error>) {
         fileMessage = nil
         fileError = nil
@@ -401,8 +447,21 @@ struct AddVocabView: View {
                     fileError = "Không tìm thấy dòng hợp lệ dạng `Từ vựng (loại từ) : nghĩa`."
                     return
                 }
-                let added = store.addWords(parsed.words)
-                fileMessage = "Đã nhập \(added) từ mới từ \(url.lastPathComponent)."
+
+                let fileName = url.lastPathComponent
+                Task {
+                    isEnrichingFile = true
+                    enrichProgressText = "Đang tra phiên âm & cách dùng..."
+                    let enriched = await OnlineVocabService.shared.enrichMissingPhoneticAndUsage(for: parsed.words) { done, total, word in
+                        Task { @MainActor in
+                            self.enrichProgressText = "Đang tra IPA (\(done)/\(total)): \(word)..."
+                        }
+                    }
+                    let added = store.addWords(enriched)
+                    fileMessage = "Đã nhập \(added) từ mới kèm phiên âm & cách dùng từ \(fileName)."
+                    isEnrichingFile = false
+                    enrichProgressText = ""
+                }
             } catch {
                 fileError = "Lỗi đọc file: \(error.localizedDescription)"
             }
@@ -415,8 +474,9 @@ struct AddVocabView: View {
         fileMessage = nil
         do {
             let parsed = try await OnlineVocabService.shared.fetchFromTxtURL(remoteURLText, defaultLevel: fileLevel)
-            let added = store.addWords(parsed.words)
-            fileMessage = "Đã tải và nhập \(added) từ mới."
+            let enriched = await OnlineVocabService.shared.enrichMissingPhoneticAndUsage(for: parsed.words)
+            let added = store.addWords(enriched)
+            fileMessage = "Đã tải và nhập \(added) từ mới kèm phiên âm & cách dùng."
             remoteURLText = ""
         } catch {
             fileError = error.localizedDescription

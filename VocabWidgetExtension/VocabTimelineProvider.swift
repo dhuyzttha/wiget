@@ -38,13 +38,16 @@ struct VocabTimelineProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<VocabWidgetEntry>) -> Void) {
         let storage = VocabStorage.shared
 
-        // If native local sharing (App Group or Keychain) is available, build timeline immediately.
-        // Otherwise (e.g., Free Apple ID Sideloadly), pull the latest snapshot from automatic Cloud Relay first.
-        if storage.hasLocalSharedChannel {
+        // 1. If triggered by an immediate local Widget tap ("Đổi từ" / "Yêu thích")
+        //    OR if native local storage (App Group / Keychain) is active:
+        //    build & return the timeline IMMEDIATELY (< 5ms) with zero network latency!
+        if storage.hasLocalSharedChannel || storage.wasLocalWidgetInteractionRecent(within: 8.0) {
             completion(buildTimeline(storage: storage))
             return
         }
 
+        // 2. Otherwise (refresh triggered from Main App or scheduled timeline end on Free Apple ID),
+        //    pull latest snapshot from automatic Cloud Relay, apply if newer, and render.
         Task {
             if let remote = await CloudWidgetSync.shared.pullLatestSnapshot() {
                 storage.applyRemoteSnapshotIfNewer(remote)

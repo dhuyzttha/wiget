@@ -128,6 +128,29 @@ final class VocabStore: ObservableObject {
         }
     }
 
+    func enrichExistingMissingWords() async -> Int {
+        let missingCount = words.filter { $0.phonetic.isEmpty || $0.detail.isEmpty }.count
+        guard missingCount > 0 else {
+            showToast("Tất cả từ đã có đầy đủ phiên âm & cách dùng")
+            return 0
+        }
+
+        let enriched = await OnlineVocabService.shared.enrichMissingPhoneticAndUsage(for: words)
+        var updatedCount = 0
+        for i in words.indices where i < enriched.count {
+            if words[i].phonetic != enriched[i].phonetic || words[i].detail != enriched[i].detail {
+                updatedCount += 1
+            }
+        }
+
+        words = enriched
+        VocabStorage.shared.saveWords(words, reloadWidget: VocabStorage.shared.hasLocalSharedChannel)
+        recomputeCaches()
+        scheduleCloudSync(immediate: true)
+        showToast(updatedCount > 0 ? "Đã bổ sung phiên âm & cách dùng cho \(updatedCount) từ" : "Không tìm thấy thêm phiên âm mới")
+        return updatedCount
+    }
+
     func updateWord(_ updated: VocabWord) {
         if let idx = words.firstIndex(where: { $0.id == updated.id }) {
             words[idx] = updated

@@ -2,8 +2,8 @@ import AppIntents
 import Foundation
 import WidgetKit
 
-/// Advances the displayed widget word immediately.
-/// Works on iOS 17+ interactive Home Screen widgets and inside the Apple Shortcuts app.
+/// Advances the displayed widget word immediately with zero network blocking
+/// so tapping "Đổi từ" on the Home Screen widget responds instantaneously.
 public struct NextVocabIntent: AppIntent {
     public static var title: LocalizedStringResource = "Đổi từ vựng tiếp theo"
     public static var description = IntentDescription("Chuyển sang từ vựng tiếp theo trên Widget Màn hình chính và Màn hình khoá.")
@@ -12,13 +12,8 @@ public struct NextVocabIntent: AppIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult {
-        let storage = VocabStorage.shared
-        _ = storage.advanceToNextWord()
-        if !storage.hasLocalSharedChannel {
-            let settings = storage.loadSettings()
-            let pool = storage.filteredWords(from: storage.loadWords(), settings: settings)
-            _ = await CloudWidgetSync.shared.pushSnapshot(settings: settings, activeWords: pool)
-        }
+        VocabStorage.shared.markLocalWidgetInteraction()
+        _ = VocabStorage.shared.advanceToNextWord(reloadWidget: false)
         return .result()
     }
 }
@@ -39,13 +34,8 @@ public struct ToggleFavoriteVocabIntent: AppIntent {
 
     public func perform() async throws -> some IntentResult {
         if let uuid = UUID(uuidString: wordIDString) {
-            let storage = VocabStorage.shared
-            storage.toggleFavorite(wordID: uuid)
-            if !storage.hasLocalSharedChannel {
-                let settings = storage.loadSettings()
-                let pool = storage.filteredWords(from: storage.loadWords(), settings: settings)
-                _ = await CloudWidgetSync.shared.pushSnapshot(settings: settings, activeWords: pool)
-            }
+            VocabStorage.shared.markLocalWidgetInteraction()
+            VocabStorage.shared.toggleFavorite(wordID: uuid, reloadWidget: false)
         }
         return .result()
     }

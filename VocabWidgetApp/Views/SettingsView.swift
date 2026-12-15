@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var store: VocabStore
     @State private var showClearConfirm: Bool = false
+    @State private var isEnrichingMissing: Bool = false
 
     private let levelColumns = [
         GridItem(.flexible(), spacing: 8),
@@ -193,6 +194,24 @@ struct SettingsView: View {
                     } label: {
                         Label("Dọn từ trùng lặp", systemImage: "sparkles")
                     }
+
+                    Button {
+                        Task {
+                            isEnrichingMissing = true
+                            _ = await store.enrichExistingMissingWords()
+                            isEnrichingMissing = false
+                        }
+                    } label: {
+                        if isEnrichingMissing {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Đang bổ sung phiên âm & cách dùng...")
+                            }
+                        } else {
+                            Label("Bổ sung phiên âm & cách dùng còn thiếu", systemImage: "waveform")
+                        }
+                    }
+                    .disabled(isEnrichingMissing)
 
                     DisclosureGroup("Hướng dẫn thêm Widget ra màn hình") {
                         VStack(alignment: .leading, spacing: 6) {

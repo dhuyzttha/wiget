@@ -41,6 +41,7 @@ public final class VocabStorage {
     private let settingsKeychainKey = "widget_settings_v3"
     private let seededFlagKey = "vocab_seeded_v3"
     private let lastRemoteApplyKey = "vocab_last_remote_apply_v3"
+    private let localWidgetInteractionKey = "vocab_local_widget_tap_v4"
 
     private let ioQueue = DispatchQueue(label: "com.vocabwidget.storage.io", qos: .userInitiated)
 
@@ -313,12 +314,22 @@ public final class VocabStorage {
         return (addedCount, duplicateCount, firstAdded)
     }
 
-    public func toggleFavorite(wordID: UUID) {
+    public func toggleFavorite(wordID: UUID, reloadWidget: Bool = true) {
         var words = loadWords()
         if let idx = words.firstIndex(where: { $0.id == wordID }) {
             words[idx].isFavorite.toggle()
-            saveWords(words, reloadWidget: true, synchronous: true)
+            saveWords(words, reloadWidget: reloadWidget, synchronous: true)
         }
+    }
+
+    public func markLocalWidgetInteraction() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: localWidgetInteractionKey)
+    }
+
+    public func wasLocalWidgetInteractionRecent(within seconds: TimeInterval) -> Bool {
+        let ts = UserDefaults.standard.double(forKey: localWidgetInteractionKey)
+        guard ts > 0 else { return false }
+        return abs(Date().timeIntervalSince1970 - ts) <= seconds
     }
 
     public func toggleMastered(wordID: UUID) {
@@ -442,7 +453,7 @@ public final class VocabStorage {
     }
 
     @discardableResult
-    public func advanceToNextWord() -> VocabWord {
+    public func advanceToNextWord(reloadWidget: Bool = true) -> VocabWord {
         var settings = loadSettings()
         let allWords = loadWords()
         let pool = filteredWords(from: allWords, settings: settings)
@@ -470,7 +481,7 @@ public final class VocabStorage {
         settings.manualSeed &+= 1
         settings.currentWordID = nextWord.id
         settings.lastRotatedAt = Date()
-        saveSettings(settings, reloadWidget: true, synchronous: true)
+        saveSettings(settings, reloadWidget: reloadWidget, synchronous: true)
         return nextWord
     }
 
