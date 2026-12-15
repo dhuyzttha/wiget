@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -58,3 +61,13 @@ jobs:
           name: VocabWidget-Android-APK
           path: android-app/VocabWidget-Android.apk
           retention-days: 30
+
+      - name: Publish Direct Download Release (android-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: VocabWidget Android (Latest APK)
+          body: "Bản Android Release mới nhất (Oxford 5000 + CEFR-J + Octanove C1/C2, bắt buộc phiên âm IPA & cách dùng)."
+          files: android-app/VocabWidget-Android.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

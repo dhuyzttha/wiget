@@ -114,9 +114,65 @@ class VocabViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addParsedWords(words: List<VocabWord>) {
-        viewModelScope.launch(Dispatchers.Default) {
-            val res = repo.upsertWords(words)
+        if (words.isEmpty() || _onlineProgress.value.isLoading) return
+        viewModelScope.launch {
+            val needCount = words.count { it.phonetic.isBlank() || it.detail.isBlank() }
+            val finalWords = if (needCount > 0) {
+                _onlineProgress.value = OnlineFetchProgress(
+                    isLoading = true,
+                    completed = 0,
+                    total = needCount,
+                    currentWord = "Đang bổ sung phiên âm & cách dùng..."
+                )
+                val enriched = OnlineVocabService.enrichMissingPhoneticsAndUsage(words) { done, total, current ->
+                    _onlineProgress.value = OnlineFetchProgress(
+                        isLoading = true,
+                        completed = done,
+                        total = total,
+                        currentWord = current
+                    )
+                }
+                _onlineProgress.value = OnlineFetchProgress(isLoading = false)
+                enriched
+            } else {
+                words
+            }
+            val res = withContext(Dispatchers.Default) { repo.upsertWords(finalWords) }
             emitUpsertToast(res.addedCount, res.duplicateCount)
+        }
+    }
+
+    fun enrichExistingLibrary() {
+        if (_onlineProgress.value.isLoading) return
+        viewModelScope.launch {
+            val current = repo.words.value
+            val missing = current.filter { it.phonetic.isBlank() || it.detail.isBlank() }
+            if (missing.isEmpty()) {
+                _messages.tryEmit("Tất cả từ trong kho đều đã có đủ phiên âm & cách dùng")
+                return@launch
+            }
+            _onlineProgress.value = OnlineFetchProgress(isLoading = true, completed = 0, total = missing.size)
+            val enriched = OnlineVocabService.enrichMissingPhoneticsAndUsage(missing) { done, total, word ->
+                _onlineProgress.value = OnlineFetchProgress(
+                    isLoading = true,
+                    completed = done,
+                    total = total,
+                    currentWord = word
+                )
+            }
+            _onlineProgress.value = OnlineFetchProgress(isLoading = false)
+            var updatedCount = 0
+            for (item in enriched) {
+                val orig = missing.firstOrNull { it.id == item.id }
+                if (orig != null && orig != item) {
+                    repo.updateWord(item)
+                    updatedCount++
+                }
+            }
+            _messages.tryEmit(
+                if (updatedCount > 0) "Đã bổ sung phiên âm & cách dùng cho $updatedCount từ"
+                else "Không tìm thêm được phiên âm mới (hãy kiểm tra mạng)"
+            )
         }
     }
 
@@ -195,7 +251,17 @@ class VocabViewModel(application: Application) : AndroidViewModel(application) {
                 _messages.tryEmit("Không thấy dòng hợp lệ dạng: Từ vựng (loại từ) : nghĩa")
                 return@launch
             }
-            val res = repo.upsertWords(parsed.words)
+            val existingKeys = repo.words.value.mapTo(HashSet()) { it.normalizedKey }
+            val uniqueIncoming = parsed.words.filter { it.normalizedKey !in existingKeys }
+            val enriched = if (uniqueIncoming.any { it.phonetic.isBlank() || it.detail.isBlank() }) {
+                _onlineProgress.value = OnlineFetchProgress(isLoading = true, completed = 0, total = uniqueIncoming.size)
+                val out = OnlineVocabService.enrichMissingPhoneticsAndUsage(uniqueIncoming) { done, total, w ->
+                    _onlineProgress.value = OnlineFetchProgress(isLoading = true, completed = done, total = total, currentWord = w)
+                }
+                _onlineProgress.value = OnlineFetchProgress(isLoading = false)
+                out
+            } else uniqueIncoming
+            val res = repo.upsertWords(if (enriched.isNotEmpty()) enriched else parsed.words)
             emitUpsertToast(res.addedCount, res.duplicateCount)
         }
     }
@@ -207,8 +273,7 @@ class VocabViewModel(application: Application) : AndroidViewModel(application) {
                 if (parsed.words.isEmpty()) {
                     _messages.tryEmit("Link không có dòng đúng định dạng")
                 } else {
-                    val res = withContext(Dispatchers.Default) { repo.upsertWords(parsed.words) }
-                    emitUpsertToast(res.addedCount, res.duplicateCount)
+                    addParsedWords(parsed.words)
                 }
             } catch (e: Exception) {
                 _messages.tryEmit(e.message ?: "Lỗi tải file từ đường link")

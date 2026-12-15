@@ -345,6 +345,16 @@ private fun HeroWidgetPreviewCard(
                 }
             }
 
+            if (settings.showPhonetic && word.phonetic.isNotBlank()) {
+                Text(
+                    text = word.phonetic,
+                    color = Color(theme.secondaryColorHex),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             Text(
                 text = word.meaning,
                 color = Color(theme.meaningColorHex),
@@ -402,6 +412,16 @@ private fun MinimalVocabRow(
                             text = "(${word.partOfSpeech})",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (word.phonetic.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = word.phonetic,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

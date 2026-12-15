@@ -311,6 +311,15 @@ fun SettingsScreen(
                 }
 
                 OutlinedButton(
+                    onClick = vm::enrichExistingLibrary,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Bổ sung phiên âm & cách dùng còn thiếu")
+                }
+
+                OutlinedButton(
                     onClick = vm::removeDuplicatesNow,
                     modifier = Modifier.fillMaxWidth()
                 ) {

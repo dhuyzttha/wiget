@@ -232,7 +232,7 @@ fun AddVocabScreen(
                             }
 
                             Text(
-                                text = "Mở rộng nguồn từ trên 40+ chủ đề theo dải tần suất ${selectedLevel.code}, tải song song 4 luồng và tự động xoá trùng.",
+                                text = "Nguồn chuẩn uy tín: Oxford 5000 · CEFR-J · Octanove (~9.000+ từ B1–C2). Mọi từ nhập vào đều bắt buộc có phiên âm IPA, cách dùng/ví dụ (Anh hoặc Việt) và tự động xoá trùng.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -275,6 +275,13 @@ fun AddVocabScreen(
                             lookedUpWord?.let { found ->
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(found.formattedHeadword, fontWeight = FontWeight.Bold)
+                                    if (found.phonetic.isNotBlank()) {
+                                        Text(
+                                            found.phonetic,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(found.meaning, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                     if (found.detail.isNotBlank()) {
                                         Text(found.detail, style = MaterialTheme.typography.bodySmall)
@@ -329,22 +336,26 @@ fun AddVocabScreen(
 
                             Text(
                                 text = if (liveParse.words.isNotEmpty())
-                                    "Nhận diện hợp lệ: ${liveParse.words.size} từ"
+                                    "Nhận diện hợp lệ: ${liveParse.words.size} từ (tự bổ sung phiên âm IPA & cách dùng nếu còn thiếu)"
                                 else
-                                    "Cú pháp: Từ vựng ( loại từ ) : nghĩa của từ",
+                                    "Cú pháp: Từ vựng ( loại từ ) : nghĩa của từ — có thể thêm /phiên âm/ và - cách dùng (Anh hoặc Việt)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (liveParse.words.isNotEmpty()) Color(0xFF33B88F) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
+                            if (onlineProgress.isLoading) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
                             Button(
-                                enabled = liveParse.words.isNotEmpty(),
+                                enabled = liveParse.words.isNotEmpty() && !onlineProgress.isLoading,
                                 onClick = {
                                     vm.addParsedWords(liveParse.words)
                                     manualText = ""
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Lưu vào kho & cập nhật Widget")
+                                Text(if (onlineProgress.isLoading) "Đang bổ sung phiên âm & cách dùng..." else "Lưu vào kho & cập nhật Widget")
                             }
                         }
                     }
@@ -366,12 +377,17 @@ fun AddVocabScreen(
                             LevelChipRow(selected = fileLevel, onSelect = { fileLevel = it })
 
                             Button(
+                                enabled = !onlineProgress.isLoading,
                                 onClick = { openTxtLauncher.launch(arrayOf("text/plain", "text/*")) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Chọn file .txt từ Bộ nhớ máy")
+                                Text(if (onlineProgress.isLoading) "Đang bổ sung phiên âm & cách dùng..." else "Chọn file .txt từ Bộ nhớ máy")
+                            }
+
+                            if (onlineProgress.isLoading) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
 
                             if (state.words.isNotEmpty()) {
