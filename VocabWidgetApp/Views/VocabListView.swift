@@ -84,6 +84,7 @@ struct VocabListView: View {
                                 word: word,
                                 isOnWidget: store.currentWidgetWord.id == word.id
                             )
+                            .equatable()
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 selectedWord = word
@@ -248,7 +249,7 @@ private struct CleanWidgetHeroCard: View {
     }
 }
 
-private struct MinimalVocabRow: View {
+private struct MinimalVocabRow: View, Equatable {
     let word: VocabWord
     let isOnWidget: Bool
 

@@ -20,6 +20,8 @@ public enum CEFRLevel: String, Codable, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    public var shortLabel: String { rawValue }
+
     public var badgeColor: Color {
         switch self {
         case .b1: return Color(red: 0.20, green: 0.72, blue: 0.56)
@@ -81,7 +83,10 @@ public struct VocabWord: Codable, Identifiable, Equatable, Hashable {
     }
 
     public var normalizedKey: String {
-        word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        word
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
     }
 }
 
@@ -127,32 +132,6 @@ public enum RotationOrder: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-public enum WidgetFilterMode: String, Codable, CaseIterable, Identifiable {
-    case unmastered = "unmastered"
-    case all = "all"
-    case favorites = "favorites"
-    case b1 = "B1"
-    case b2 = "B2"
-    case c1 = "C1"
-    case c2 = "C2"
-    case custom = "Tự nhập"
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .unmastered: return "Từ chưa thuộc"
-        case .all: return "Tất cả từ"
-        case .favorites: return "Chỉ từ yêu thích"
-        case .b1: return "Chỉ cấp độ B1"
-        case .b2: return "Chỉ cấp độ B2"
-        case .c1: return "Chỉ cấp độ C1"
-        case .c2: return "Chỉ cấp độ C2"
-        case .custom: return "Chỉ từ tự nhập"
-        }
-    }
-}
-
 public enum WidgetTheme: String, Codable, CaseIterable, Identifiable {
     case midnightGold = "midnightGold"
     case slateGlass = "slateGlass"
@@ -164,10 +143,10 @@ public enum WidgetTheme: String, Codable, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .midnightGold: return "Đêm vàng (Mặc định)"
-        case .slateGlass: return "Xám kính iOS"
-        case .oceanBlue: return "Xanh đại dương"
-        case .emeraldDark: return "Xanh lục bảo"
+        case .midnightGold: return "Đêm vàng"
+        case .slateGlass: return "Xám kính"
+        case .oceanBlue: return "Đại dương"
+        case .emeraldDark: return "Lục bảo"
         case .pureLight: return "Sáng tối giản"
         }
     }
@@ -222,7 +201,9 @@ public enum WidgetTheme: String, Codable, CaseIterable, Identifiable {
 public struct WidgetSettings: Codable, Equatable {
     public var intervalMinutes: Int
     public var rotationOrder: RotationOrder
-    public var filterMode: WidgetFilterMode
+    public var selectedLevels: [CEFRLevel]
+    public var onlyUnmastered: Bool
+    public var onlyFavorites: Bool
     public var theme: WidgetTheme
     public var rotateOnAppOpen: Bool
     public var showPhonetic: Bool
@@ -234,7 +215,9 @@ public struct WidgetSettings: Codable, Equatable {
     public init(
         intervalMinutes: Int = RotationInterval.min30.rawValue,
         rotationOrder: RotationOrder = .random,
-        filterMode: WidgetFilterMode = .unmastered,
+        selectedLevels: [CEFRLevel] = CEFRLevel.allCases,
+        onlyUnmastered: Bool = true,
+        onlyFavorites: Bool = false,
         theme: WidgetTheme = .midnightGold,
         rotateOnAppOpen: Bool = false,
         showPhonetic: Bool = true,
@@ -245,7 +228,9 @@ public struct WidgetSettings: Codable, Equatable {
     ) {
         self.intervalMinutes = intervalMinutes
         self.rotationOrder = rotationOrder
-        self.filterMode = filterMode
+        self.selectedLevels = selectedLevels.isEmpty ? CEFRLevel.allCases : selectedLevels
+        self.onlyUnmastered = onlyUnmastered
+        self.onlyFavorites = onlyFavorites
         self.theme = theme
         self.rotateOnAppOpen = rotateOnAppOpen
         self.showPhonetic = showPhonetic
@@ -255,9 +240,73 @@ public struct WidgetSettings: Codable, Equatable {
         self.lastRotatedAt = lastRotatedAt
     }
 
+    enum CodingKeys: String, CodingKey {
+        case intervalMinutes, rotationOrder, selectedLevels, onlyUnmastered, onlyFavorites
+        case theme, rotateOnAppOpen, showPhonetic, showDetail, currentWordID, manualSeed, lastRotatedAt
+        case filterMode // legacy fallback
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        intervalMinutes = try c.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? RotationInterval.min30.rawValue
+        rotationOrder = try c.decodeIfPresent(RotationOrder.self, forKey: .rotationOrder) ?? .random
+        theme = try c.decodeIfPresent(WidgetTheme.self, forKey: .theme) ?? .midnightGold
+        rotateOnAppOpen = try c.decodeIfPresent(Bool.self, forKey: .rotateOnAppOpen) ?? false
+        showPhonetic = try c.decodeIfPresent(Bool.self, forKey: .showPhonetic) ?? true
+        showDetail = try c.decodeIfPresent(Bool.self, forKey: .showDetail) ?? true
+        currentWordID = try c.decodeIfPresent(UUID.self, forKey: .currentWordID)
+        manualSeed = try c.decodeIfPresent(Int.self, forKey: .manualSeed) ?? 0
+        lastRotatedAt = try c.decodeIfPresent(Date.self, forKey: .lastRotatedAt) ?? Date()
+
+        if let levels = try c.decodeIfPresent([CEFRLevel].self, forKey: .selectedLevels), !levels.isEmpty {
+            selectedLevels = levels
+            onlyUnmastered = try c.decodeIfPresent(Bool.self, forKey: .onlyUnmastered) ?? true
+            onlyFavorites = try c.decodeIfPresent(Bool.self, forKey: .onlyFavorites) ?? false
+        } else if let legacy = try c.decodeIfPresent(String.self, forKey: .filterMode) {
+            switch legacy {
+            case "B1": selectedLevels = [.b1]; onlyUnmastered = false; onlyFavorites = false
+            case "B2": selectedLevels = [.b2]; onlyUnmastered = false; onlyFavorites = false
+            case "C1": selectedLevels = [.c1]; onlyUnmastered = false; onlyFavorites = false
+            case "C2": selectedLevels = [.c2]; onlyUnmastered = false; onlyFavorites = false
+            case "Tự nhập": selectedLevels = [.custom]; onlyUnmastered = false; onlyFavorites = false
+            case "favorites": selectedLevels = CEFRLevel.allCases; onlyUnmastered = false; onlyFavorites = true
+            case "all": selectedLevels = CEFRLevel.allCases; onlyUnmastered = false; onlyFavorites = false
+            default: selectedLevels = CEFRLevel.allCases; onlyUnmastered = true; onlyFavorites = false
+            }
+        } else {
+            selectedLevels = CEFRLevel.allCases
+            onlyUnmastered = true
+            onlyFavorites = false
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(intervalMinutes, forKey: .intervalMinutes)
+        try c.encode(rotationOrder, forKey: .rotationOrder)
+        try c.encode(selectedLevels, forKey: .selectedLevels)
+        try c.encode(onlyUnmastered, forKey: .onlyUnmastered)
+        try c.encode(onlyFavorites, forKey: .onlyFavorites)
+        try c.encode(theme, forKey: .theme)
+        try c.encode(rotateOnAppOpen, forKey: .rotateOnAppOpen)
+        try c.encode(showPhonetic, forKey: .showPhonetic)
+        try c.encode(showDetail, forKey: .showDetail)
+        try c.encodeIfPresent(currentWordID, forKey: .currentWordID)
+        try c.encode(manualSeed, forKey: .manualSeed)
+        try c.encode(lastRotatedAt, forKey: .lastRotatedAt)
+    }
+
     public var rotationInterval: RotationInterval {
         get { RotationInterval(rawValue: intervalMinutes) ?? .min30 }
         set { intervalMinutes = newValue.rawValue }
+    }
+
+    public var selectedLevelsSummary: String {
+        if selectedLevels.count == CEFRLevel.allCases.count {
+            return "Tất cả cấp độ"
+        }
+        let ordered = CEFRLevel.allCases.filter { selectedLevels.contains($0) }
+        return ordered.map { $0.rawValue }.joined(separator: ", ")
     }
 }
 

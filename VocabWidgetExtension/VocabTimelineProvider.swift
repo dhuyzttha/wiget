@@ -22,7 +22,7 @@ struct VocabTimelineProvider: TimelineProvider {
         let storage = VocabStorage.shared
         let settings = storage.loadSettings()
         let words = storage.loadWords()
-        let pool = storage.filteredWords(from: words, filterMode: settings.filterMode)
+        let pool = storage.filteredWords(from: words, settings: settings)
         let word = storage.word(forSlot: 0, settings: settings, words: words)
 
         completion(
@@ -37,9 +37,26 @@ struct VocabTimelineProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<VocabWidgetEntry>) -> Void) {
         let storage = VocabStorage.shared
+
+        // If native local sharing (App Group or Keychain) is available, build timeline immediately.
+        // Otherwise (e.g., Free Apple ID Sideloadly), pull the latest snapshot from automatic Cloud Relay first.
+        if storage.hasLocalSharedChannel {
+            completion(buildTimeline(storage: storage))
+            return
+        }
+
+        Task {
+            if let remote = await CloudWidgetSync.shared.pullLatestSnapshot() {
+                storage.applyRemoteSnapshotIfNewer(remote)
+            }
+            completion(buildTimeline(storage: storage))
+        }
+    }
+
+    private func buildTimeline(storage: VocabStorage) -> Timeline<VocabWidgetEntry> {
         let settings = storage.loadSettings()
         let words = storage.loadWords()
-        let pool = storage.filteredWords(from: words, filterMode: settings.filterMode)
+        let pool = storage.filteredWords(from: words, settings: settings)
 
         let now = Date()
         let stepMinutes = max(5, settings.intervalMinutes)
@@ -59,7 +76,6 @@ struct VocabTimelineProvider: TimelineProvider {
             )
         }
 
-        let timeline = Timeline(entries: entries, policy: .atEnd)
-        completion(timeline)
+        return Timeline(entries: entries, policy: .atEnd)
     }
 }

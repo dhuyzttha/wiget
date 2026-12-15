@@ -16,7 +16,7 @@ struct AddVocabView: View {
 
     // CEFR Online & Curated state
     @State private var selectedLevel: CEFRLevel = .b2
-    @State private var batchSize: Int = 15
+    @State private var batchSize: Int = 30
     @State private var isLoadingOnline: Bool = false
     @State private var progressCurrent: Int = 0
     @State private var progressTotal: Int = 0
@@ -81,7 +81,7 @@ struct AddVocabView: View {
 
     private var cefrSection: some View {
         let curatedPack = VocabStorage.shared.loadBundledCEFRWords(level: selectedLevel)
-        let ownedCount = store.words.filter { $0.level == selectedLevel }.count
+        let ownedCount = store.count(for: selectedLevel)
 
         return Form {
             Section {
@@ -95,7 +95,7 @@ struct AddVocabView: View {
                             VStack(spacing: 2) {
                                 Text(level.rawValue)
                                     .font(.headline)
-                                Text("\(store.words.filter { $0.level == level }.count) từ")
+                                Text("\(store.count(for: level)) từ")
                                     .font(.caption2)
                                     .opacity(0.85)
                             }
@@ -122,10 +122,11 @@ struct AddVocabView: View {
                         .font(.subheadline.weight(.semibold))
                 }
 
-                Picker("Số từ tải online", selection: $batchSize) {
-                    Text("10 từ").tag(10)
+                Picker("Số từ tải online mỗi lượt", selection: $batchSize) {
                     Text("15 từ").tag(15)
-                    Text("25 từ").tag(25)
+                    Text("30 từ").tag(30)
+                    Text("50 từ").tag(50)
+                    Text("80 từ").tag(80)
                 }
 
                 Button {
@@ -134,11 +135,11 @@ struct AddVocabView: View {
                     if isLoadingOnline {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Đang tải \(progressCurrent)/\(progressTotal): \(currentFetchingWord)...")
+                            Text("Đang tìm & dịch \(progressCurrent)/\(progressTotal): \(currentFetchingWord)...")
                                 .font(.subheadline)
                         }
                     } else {
-                        Label("Tự tìm & tải thêm \(batchSize) từ \(selectedLevel.rawValue) trên mạng", systemImage: "icloud.and.arrow.down")
+                        Label("Tự tìm & tải \(batchSize) từ \(selectedLevel.rawValue) mới trên mạng", systemImage: "icloud.and.arrow.down")
                             .font(.subheadline.weight(.semibold))
                     }
                 }
@@ -157,7 +158,7 @@ struct AddVocabView: View {
             } header: {
                 Text("\(selectedLevel.displayTitle) · Đang có \(ownedCount) từ")
             } footer: {
-                Text("Tự động tra từ điển, lấy phiên âm IPA, dịch nghĩa tiếng Việt và nhập thẳng vào kho.")
+                Text("Mở rộng nguồn tìm kiếm trên 40+ chủ đề theo dải tần suất \(selectedLevel.rawValue), tải song song siêu nhanh và tự động xoá mọi từ bị trùng.")
             }
 
             Section("Tra nhanh 1 từ bất kỳ") {

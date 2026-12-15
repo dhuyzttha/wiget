@@ -6,14 +6,15 @@ private struct SyncEnvelope<T: Codable>: Codable {
     let value: T
 }
 
-public enum SyncChannelStatus {
+public enum SyncChannelStatus: Equatable {
     case appGroupAndKeychain
     case appGroupOnly
     case keychainOnly
-    case localOnly
+    case cloudRelay
+    case syncing
 
     public var isSynced: Bool {
-        self != .localOnly
+        self != .syncing
     }
 
     public var label: String {
@@ -21,7 +22,8 @@ public enum SyncChannelStatus {
         case .appGroupAndKeychain: return "App Group + Keychain"
         case .appGroupOnly: return "App Group"
         case .keychainOnly: return "Shared Keychain"
-        case .localOnly: return "Chưa có quyền đồng bộ"
+        case .cloudRelay: return "Cloud Sync tự động"
+        case .syncing: return "Đang kết nối Cloud Sync..."
         }
     }
 }
@@ -31,13 +33,16 @@ public final class VocabStorage {
 
     public static let widgetKind = "VocabDisplayWidget"
 
-    private let wordsFilename = "vocab_words_v2.json"
-    private let settingsFilename = "widget_settings_v2.json"
-    private let legacyWordsFilename = "vocab_words.json"
-    private let legacySettingsFilename = "widget_settings.json"
-    private let wordsKeychainKey = "vocab_words_v2"
-    private let settingsKeychainKey = "widget_settings_v2"
-    private let seededKeychainKey = "vocab_seeded_v2"
+    private let wordsFilename = "vocab_words_v3.json"
+    private let settingsFilename = "widget_settings_v3.json"
+    private let legacyWordsFilenames = ["vocab_words_v2.json", "vocab_words.json"]
+    private let legacySettingsFilenames = ["widget_settings_v2.json", "widget_settings.json"]
+    private let wordsKeychainKey = "vocab_words_v3"
+    private let settingsKeychainKey = "widget_settings_v3"
+    private let seededFlagKey = "vocab_seeded_v3"
+    private let lastRemoteApplyKey = "vocab_last_remote_apply_v3"
+
+    private let ioQueue = DispatchQueue(label: "com.vocabwidget.storage.io", qos: .userInitiated)
 
     private let encoder: JSONEncoder = {
         let enc = JSONEncoder()
@@ -51,7 +56,30 @@ public final class VocabStorage {
         return dec
     }()
 
+    private lazy var cachedBundledWords: [VocabWord] = {
+        guard let url = Bundle.main.url(forResource: "cefr_vocab", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let records = try? JSONDecoder().decode([BundledVocabRecord].self, from: data) else {
+            return [Self.placeholderWord]
+        }
+
+        return records.map { rec in
+            VocabWord(
+                word: rec.word,
+                partOfSpeech: rec.partOfSpeech,
+                meaning: rec.meaning,
+                detail: rec.detail,
+                phonetic: rec.phonetic,
+                level: CEFRLevel(rawValue: rec.level.uppercased()) ?? .b2
+            )
+        }
+    }()
+
     private init() {}
+
+    public var hasLocalSharedChannel: Bool {
+        AppGroupHelper.isAppGroupAvailable || SharedKeychainStorage.shared.isSharedKeychainAvailable
+    }
 
     public var syncStatus: SyncChannelStatus {
         let hasGroup = AppGroupHelper.isAppGroupAvailable
@@ -60,7 +88,8 @@ public final class VocabStorage {
         case (true, true): return .appGroupAndKeychain
         case (true, false): return .appGroupOnly
         case (false, true): return .keychainOnly
-        case (false, false): return .localOnly
+        case (false, false):
+            return CloudWidgetSync.shared.hasSyncedSuccessfully ? .cloudRelay : .syncing
         }
     }
 
@@ -75,7 +104,7 @@ public final class VocabStorage {
             .appendingPathComponent(filename)
     }
 
-    // MARK: - Generic Dual-Channel Read / Write
+    // MARK: - Envelope Read / Write
 
     private func decodeEnvelope<T: Codable>(_ type: T.Type, from data: Data) -> SyncEnvelope<T>? {
         if let env = try? decoder.decode(SyncEnvelope<T>.self, from: data) {
@@ -87,22 +116,25 @@ public final class VocabStorage {
         return nil
     }
 
-    private func loadLatest<T: Codable>(
+    private func loadLatestEnvelope<T: Codable>(
         _ type: T.Type,
         filename: String,
-        legacyFilename: String,
+        legacyFilenames: [String],
         keychainKey: String
-    ) -> T? {
+    ) -> SyncEnvelope<T>? {
         var candidates: [SyncEnvelope<T>] = []
 
-        if let groupURL = appGroupFileURL(for: filename),
-           let data = try? Data(contentsOf: groupURL),
-           let env = decodeEnvelope(type, from: data) {
+        func appendFrom(url: URL?) {
+            guard let url, let data = try? Data(contentsOf: url),
+                  let env = decodeEnvelope(type, from: data) else { return }
             candidates.append(env)
-        } else if let legacyGroupURL = appGroupFileURL(for: legacyFilename),
-                  let data = try? Data(contentsOf: legacyGroupURL),
-                  let env = decodeEnvelope(type, from: data) {
-            candidates.append(env)
+        }
+
+        appendFrom(url: appGroupFileURL(for: filename))
+        if candidates.isEmpty {
+            for legacy in legacyFilenames {
+                appendFrom(url: appGroupFileURL(for: legacy))
+            }
         }
 
         if let kcData = SharedKeychainStorage.shared.read(forKey: keychainKey),
@@ -110,63 +142,129 @@ public final class VocabStorage {
             candidates.append(env)
         }
 
-        if let localURL = localFileURL(for: filename),
-           let data = try? Data(contentsOf: localURL),
-           let env = decodeEnvelope(type, from: data) {
-            candidates.append(env)
-        } else if let legacyLocalURL = localFileURL(for: legacyFilename),
-                  let data = try? Data(contentsOf: legacyLocalURL),
-                  let env = decodeEnvelope(type, from: data) {
-            candidates.append(env)
+        appendFrom(url: localFileURL(for: filename))
+        if candidates.isEmpty {
+            for legacy in legacyFilenames {
+                appendFrom(url: localFileURL(for: legacy))
+            }
         }
 
-        return candidates.max(by: { $0.updatedAt < $1.updatedAt })?.value
+        return candidates.max(by: { $0.updatedAt < $1.updatedAt })
     }
 
-    private func saveToAllChannels<T: Codable>(
+    private func saveToAllLocalChannels<T: Codable>(
         _ value: T,
+        updatedAt: Date = Date(),
         filename: String,
-        keychainKey: String
+        keychainKey: String,
+        synchronous: Bool = false
     ) {
-        let envelope = SyncEnvelope(updatedAt: Date(), value: value)
+        let envelope = SyncEnvelope(updatedAt: updatedAt, value: value)
         guard let data = try? encoder.encode(envelope) else { return }
 
-        if let groupURL = appGroupFileURL(for: filename) {
-            try? data.write(to: groupURL, options: [.atomic])
+        let work = { [weak self] in
+            guard let self else { return }
+            if let groupURL = self.appGroupFileURL(for: filename) {
+                try? data.write(to: groupURL, options: [.atomic])
+            }
+            if SharedKeychainStorage.shared.isSharedKeychainAvailable {
+                _ = SharedKeychainStorage.shared.write(data: data, forKey: keychainKey)
+            }
+            if let localURL = self.localFileURL(for: filename) {
+                try? data.write(to: localURL, options: [.atomic])
+            }
         }
 
-        _ = SharedKeychainStorage.shared.write(data: data, forKey: keychainKey)
-
-        if let localURL = localFileURL(for: filename) {
-            try? data.write(to: localURL, options: [.atomic])
+        if synchronous {
+            ioQueue.sync(execute: work)
+        } else {
+            ioQueue.async(execute: work)
         }
+    }
+
+    // MARK: - Deduplication
+
+    /// Removes duplicate words (case-insensitive trimmed word), preserving the richest entry
+    /// (preferring favorite, mastered, phonetic, and detailed description).
+    public func deduplicateWords(_ words: [VocabWord]) -> (unique: [VocabWord], removedCount: Int) {
+        var bestByKey: [String: (index: Int, word: VocabWord)] = [:]
+        var removedCount = 0
+
+        for word in words {
+            let key = word.normalizedKey
+            guard !key.isEmpty, !word.meaning.isEmpty else {
+                removedCount += 1
+                continue
+            }
+
+            if let existing = bestByKey[key] {
+                removedCount += 1
+                if richnessScore(word) > richnessScore(existing.word) {
+                    var merged = word
+                    merged.isFavorite = existing.word.isFavorite || word.isFavorite
+                    merged.isMastered = existing.word.isMastered || word.isMastered
+                    bestByKey[key] = (existing.index, merged)
+                } else {
+                    var kept = existing.word
+                    kept.isFavorite = existing.word.isFavorite || word.isFavorite
+                    kept.isMastered = existing.word.isMastered || word.isMastered
+                    bestByKey[key] = (existing.index, kept)
+                }
+            } else {
+                bestByKey[key] = (bestByKey.count, word)
+            }
+        }
+
+        let ordered = bestByKey.values
+            .sorted(by: { $0.index < $1.index })
+            .map { $0.word }
+        return (ordered, removedCount)
+    }
+
+    private func richnessScore(_ w: VocabWord) -> Int {
+        var score = 0
+        if !w.detail.isEmpty { score += 4 }
+        if !w.phonetic.isEmpty { score += 2 }
+        if !w.partOfSpeech.isEmpty { score += 2 }
+        if w.isFavorite { score += 3 }
+        if w.isMastered { score += 1 }
+        return score
     }
 
     // MARK: - Words CRUD
 
     public func loadWords() -> [VocabWord] {
-        if let loaded = loadLatest(
+        if let env = loadLatestEnvelope(
             [VocabWord].self,
             filename: wordsFilename,
-            legacyFilename: legacyWordsFilename,
+            legacyFilenames: legacyWordsFilenames,
             keychainKey: wordsKeychainKey
         ) {
-            return loaded
+            let deduped = deduplicateWords(env.value)
+            if deduped.removedCount > 0 {
+                saveWords(deduped.unique, reloadWidget: false)
+            }
+            return deduped.unique
         }
 
-        if !AppGroupHelper.sharedDefaults.bool(forKey: seededKeychainKey) {
+        if !AppGroupHelper.sharedDefaults.bool(forKey: seededFlagKey) {
             let starter = loadStarterWords()
-            AppGroupHelper.sharedDefaults.set(true, forKey: seededKeychainKey)
-            saveWords(starter, reloadWidget: false)
+            AppGroupHelper.sharedDefaults.set(true, forKey: seededFlagKey)
+            saveWords(starter, reloadWidget: false, synchronous: true)
             return starter
         }
 
         return []
     }
 
-    public func saveWords(_ words: [VocabWord], reloadWidget: Bool = true) {
-        saveToAllChannels(words, filename: wordsFilename, keychainKey: wordsKeychainKey)
-        AppGroupHelper.sharedDefaults.set(true, forKey: seededKeychainKey)
+    public func saveWords(_ words: [VocabWord], reloadWidget: Bool = true, synchronous: Bool = false) {
+        saveToAllLocalChannels(
+            words,
+            filename: wordsFilename,
+            keychainKey: wordsKeychainKey,
+            synchronous: synchronous
+        )
+        AppGroupHelper.sharedDefaults.set(true, forKey: seededFlagKey)
 
         if reloadWidget {
             reloadWidgets()
@@ -174,16 +272,20 @@ public final class VocabStorage {
     }
 
     @discardableResult
-    public func upsertWords(_ incoming: [VocabWord], skipDuplicates: Bool = true) -> (addedCount: Int, firstAdded: VocabWord?) {
+    public func upsertWords(_ incoming: [VocabWord], skipDuplicates: Bool = true) -> (addedCount: Int, duplicateCount: Int, firstAdded: VocabWord?) {
         var existing = loadWords()
+        let cleanedIncoming = deduplicateWords(incoming)
         var existingKeys = Set(existing.map { $0.normalizedKey })
+
         var addedCount = 0
+        var duplicateCount = cleanedIncoming.removedCount
         var firstAdded: VocabWord?
 
-        for item in incoming {
+        for item in cleanedIncoming.unique {
             let key = item.normalizedKey
             guard !key.isEmpty, !item.meaning.isEmpty else { continue }
             if skipDuplicates && existingKeys.contains(key) {
+                duplicateCount += 1
                 continue
             }
             existing.insert(item, at: 0)
@@ -197,9 +299,8 @@ public final class VocabStorage {
         if addedCount > 0 {
             saveWords(existing, reloadWidget: false)
 
-            // Immediately showcase the newly added word on the Widget if it matches the active filter
             var settings = loadSettings()
-            let activePool = filteredWords(from: existing, filterMode: settings.filterMode)
+            let activePool = filteredWords(from: existing, settings: settings)
             if let newlyAdded = firstAdded, activePool.contains(where: { $0.id == newlyAdded.id }) {
                 settings.currentWordID = newlyAdded.id
                 settings.manualSeed &+= 1
@@ -209,14 +310,14 @@ public final class VocabStorage {
                 reloadWidgets()
             }
         }
-        return (addedCount, firstAdded)
+        return (addedCount, duplicateCount, firstAdded)
     }
 
     public func toggleFavorite(wordID: UUID) {
         var words = loadWords()
         if let idx = words.firstIndex(where: { $0.id == wordID }) {
             words[idx].isFavorite.toggle()
-            saveWords(words)
+            saveWords(words, reloadWidget: true, synchronous: true)
         }
     }
 
@@ -224,62 +325,88 @@ public final class VocabStorage {
         var words = loadWords()
         if let idx = words.firstIndex(where: { $0.id == wordID }) {
             words[idx].isMastered.toggle()
-            saveWords(words)
+            saveWords(words, reloadWidget: true, synchronous: true)
         }
     }
 
     // MARK: - Settings
 
     public func loadSettings() -> WidgetSettings {
-        if let loaded = loadLatest(
+        if let env = loadLatestEnvelope(
             WidgetSettings.self,
             filename: settingsFilename,
-            legacyFilename: legacySettingsFilename,
+            legacyFilenames: legacySettingsFilenames,
             keychainKey: settingsKeychainKey
         ) {
-            return loaded
+            return env.value
         }
         return WidgetSettings()
     }
 
-    public func saveSettings(_ settings: WidgetSettings, reloadWidget: Bool = true) {
-        saveToAllChannels(settings, filename: settingsFilename, keychainKey: settingsKeychainKey)
+    public func saveSettings(_ settings: WidgetSettings, reloadWidget: Bool = true, synchronous: Bool = false) {
+        saveToAllLocalChannels(
+            settings,
+            filename: settingsFilename,
+            keychainKey: settingsKeychainKey,
+            synchronous: synchronous
+        )
         if reloadWidget {
             reloadWidgets()
         }
     }
 
-    // MARK: - Filtering & Rotation
+    /// Applies a Cloud Sync snapshot pulled by the Widget Extension if it is newer than local storage.
+    public func applyRemoteSnapshotIfNewer(_ snapshot: CloudSyncSnapshot) {
+        let localSettingsDate = loadLatestEnvelope(
+            WidgetSettings.self,
+            filename: settingsFilename,
+            legacyFilenames: legacySettingsFilenames,
+            keychainKey: settingsKeychainKey
+        )?.updatedAt ?? Date.distantPast
 
-    public func exactFilteredWords(from allWords: [VocabWord], filterMode: WidgetFilterMode) -> [VocabWord] {
-        switch filterMode {
-        case .all:
-            return allWords
-        case .unmastered:
-            return allWords.filter { !$0.isMastered }
-        case .favorites:
-            return allWords.filter { $0.isFavorite }
-        case .b1:
-            return allWords.filter { $0.level == .b1 }
-        case .b2:
-            return allWords.filter { $0.level == .b2 }
-        case .c1:
-            return allWords.filter { $0.level == .c1 }
-        case .c2:
-            return allWords.filter { $0.level == .c2 }
-        case .custom:
-            return allWords.filter { $0.level == .custom }
+        guard snapshot.updatedAt >= localSettingsDate else { return }
+
+        if !snapshot.words.isEmpty {
+            saveToAllLocalChannels(
+                snapshot.words,
+                updatedAt: snapshot.updatedAt,
+                filename: wordsFilename,
+                keychainKey: wordsKeychainKey,
+                synchronous: true
+            )
+            AppGroupHelper.sharedDefaults.set(true, forKey: seededFlagKey)
+        }
+
+        saveToAllLocalChannels(
+            snapshot.settings,
+            updatedAt: snapshot.updatedAt,
+            filename: settingsFilename,
+            keychainKey: settingsKeychainKey,
+            synchronous: true
+        )
+        UserDefaults.standard.set(snapshot.updatedAt, forKey: lastRemoteApplyKey)
+    }
+
+    // MARK: - Multi-Level Filtering & Rotation
+
+    public func exactFilteredWords(from allWords: [VocabWord], settings: WidgetSettings) -> [VocabWord] {
+        let allowedLevels = Set(settings.selectedLevels.isEmpty ? CEFRLevel.allCases : settings.selectedLevels)
+        return allWords.filter { word in
+            guard allowedLevels.contains(word.level) else { return false }
+            if settings.onlyUnmastered && word.isMastered { return false }
+            if settings.onlyFavorites && !word.isFavorite { return false }
+            return true
         }
     }
 
-    public func filteredWords(from allWords: [VocabWord], filterMode: WidgetFilterMode) -> [VocabWord] {
-        let filtered = exactFilteredWords(from: allWords, filterMode: filterMode)
+    public func filteredWords(from allWords: [VocabWord], settings: WidgetSettings) -> [VocabWord] {
+        let filtered = exactFilteredWords(from: allWords, settings: settings)
         return filtered.isEmpty ? allWords : filtered
     }
 
     public func word(forSlot slotOffset: Int, settings: WidgetSettings? = nil, words: [VocabWord]? = nil) -> VocabWord {
         let activeSettings = settings ?? loadSettings()
-        let pool = filteredWords(from: words ?? loadWords(), filterMode: activeSettings.filterMode)
+        let pool = filteredWords(from: words ?? loadWords(), settings: activeSettings)
 
         guard !pool.isEmpty else {
             return Self.placeholderWord
@@ -318,7 +445,7 @@ public final class VocabStorage {
     public func advanceToNextWord() -> VocabWord {
         var settings = loadSettings()
         let allWords = loadWords()
-        let pool = filteredWords(from: allWords, filterMode: settings.filterMode)
+        let pool = filteredWords(from: allWords, settings: settings)
         guard !pool.isEmpty else { return Self.placeholderWord }
 
         let nextWord: VocabWord
@@ -343,7 +470,7 @@ public final class VocabStorage {
         settings.manualSeed &+= 1
         settings.currentWordID = nextWord.id
         settings.lastRotatedAt = Date()
-        saveSettings(settings, reloadWidget: true)
+        saveSettings(settings, reloadWidget: true, synchronous: true)
         return nextWord
     }
 
@@ -352,41 +479,22 @@ public final class VocabStorage {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    // MARK: - Bundled CEFR Dataset
+    // MARK: - Bundled CEFR Dataset (Cached in RAM for zero UI lag)
 
     public func loadBundledCEFRWords(level: CEFRLevel? = nil) -> [VocabWord] {
-        guard let url = Bundle.main.url(forResource: "cefr_vocab", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let records = try? JSONDecoder().decode([BundledVocabRecord].self, from: data) else {
-            return [Self.placeholderWord]
+        guard let targetLevel = level else {
+            return cachedBundledWords
         }
-
-        return records.compactMap { rec in
-            let parsedLevel = CEFRLevel(rawValue: rec.level.uppercased()) ?? .b2
-            if let targetLevel = level, parsedLevel != targetLevel {
-                return nil
-            }
-            return VocabWord(
-                word: rec.word,
-                partOfSpeech: rec.partOfSpeech,
-                meaning: rec.meaning,
-                detail: rec.detail,
-                phonetic: rec.phonetic,
-                level: parsedLevel
-            )
-        }
+        return cachedBundledWords.filter { $0.level == targetLevel }
     }
 
     private func loadStarterWords() -> [VocabWord] {
-        let all = loadBundledCEFRWords()
+        let all = cachedBundledWords
         let starterNames = ["Eloquent", "Resilient", "Ubiquitous", "Pragmatic", "Achieve", "Adapt", "Equanimity", "Serendipity"]
         let picked = starterNames.compactMap { name in
             all.first(where: { $0.word.caseInsensitiveCompare(name) == .orderedSame })
         }
-        if !picked.isEmpty {
-            return picked
-        }
-        return Array(all.prefix(8))
+        return picked.isEmpty ? Array(all.prefix(8)) : picked
     }
 
     public static let placeholderWord = VocabWord(

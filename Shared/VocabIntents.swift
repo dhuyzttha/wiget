@@ -3,8 +3,7 @@ import Foundation
 import WidgetKit
 
 /// Advances the displayed widget word immediately.
-/// Works both on iOS 17+ interactive Home Screen widgets and inside the Apple Shortcuts app
-/// so users can automate word rotation when unlocking or opening apps.
+/// Works on iOS 17+ interactive Home Screen widgets and inside the Apple Shortcuts app.
 public struct NextVocabIntent: AppIntent {
     public static var title: LocalizedStringResource = "Đổi từ vựng tiếp theo"
     public static var description = IntentDescription("Chuyển sang từ vựng tiếp theo trên Widget Màn hình chính và Màn hình khoá.")
@@ -13,7 +12,13 @@ public struct NextVocabIntent: AppIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult {
-        _ = VocabStorage.shared.advanceToNextWord()
+        let storage = VocabStorage.shared
+        _ = storage.advanceToNextWord()
+        if !storage.hasLocalSharedChannel {
+            let settings = storage.loadSettings()
+            let pool = storage.filteredWords(from: storage.loadWords(), settings: settings)
+            _ = await CloudWidgetSync.shared.pushSnapshot(settings: settings, activeWords: pool)
+        }
         return .result()
     }
 }
@@ -34,7 +39,13 @@ public struct ToggleFavoriteVocabIntent: AppIntent {
 
     public func perform() async throws -> some IntentResult {
         if let uuid = UUID(uuidString: wordIDString) {
-            VocabStorage.shared.toggleFavorite(wordID: uuid)
+            let storage = VocabStorage.shared
+            storage.toggleFavorite(wordID: uuid)
+            if !storage.hasLocalSharedChannel {
+                let settings = storage.loadSettings()
+                let pool = storage.filteredWords(from: storage.loadWords(), settings: settings)
+                _ = await CloudWidgetSync.shared.pushSnapshot(settings: settings, activeWords: pool)
+            }
         }
         return .result()
     }

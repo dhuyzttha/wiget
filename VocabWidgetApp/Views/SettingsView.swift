@@ -4,52 +4,100 @@ struct SettingsView: View {
     @EnvironmentObject private var store: VocabStore
     @State private var showClearConfirm: Bool = false
 
+    private let levelColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
     var body: some View {
         NavigationStack {
             Form {
-                // 1. Time-based Rotation (Priority)
-                Section("Lịch đổi từ trên Widget") {
+                // 1. Multi-select categories / levels for Widget
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Chọn loại từ hiển thị (chọn nhiều)")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Button("Tất cả") {
+                                store.updateSettings { $0.selectedLevels = CEFRLevel.allCases }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.plain)
+                            .foregroundColor(.accentColor)
+                        }
+
+                        LazyVGrid(columns: levelColumns, spacing: 8) {
+                            ForEach(CEFRLevel.allCases) { level in
+                                let isOn = store.settings.selectedLevels.contains(level)
+                                let count = store.count(for: level)
+                                Button {
+                                    store.toggleLevelSelection(level)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                            .font(.caption)
+                                        Text("\(level.rawValue) (\(count))")
+                                            .font(.caption.weight(.semibold))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .padding(.horizontal, 6)
+                                    .background(isOn ? level.badgeColor : Color(uiColor: .secondarySystemFill))
+                                    .foregroundColor(isOn ? .white : .primary)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    Toggle("Ẩn từ đã thuộc", isOn: Binding(
+                        get: { store.settings.onlyUnmastered },
+                        set: { newVal in store.updateSettings { $0.onlyUnmastered = newVal } }
+                    ))
+
+                    Toggle("Chỉ hiện từ yêu thích", isOn: Binding(
+                        get: { store.settings.onlyFavorites },
+                        set: { newVal in store.updateSettings { $0.onlyFavorites = newVal } }
+                    ))
+                } header: {
+                    Text("Nguồn từ trên Widget")
+                } footer: {
+                    if store.activePoolCount == 0 {
+                        Text("Nhóm đã chọn (\(store.settings.selectedLevelsSummary)) hiện có 0 từ. Hãy thêm từ ở tab Thêm từ.")
+                            .foregroundColor(.orange)
+                    } else {
+                        Text("Đang xoay vòng \(store.activePoolCount) từ thuộc: \(store.settings.selectedLevelsSummary).")
+                    }
+                }
+
+                // 2. Time-based Rotation
+                Section("Lịch đổi từ") {
                     Picker("Đổi từ sau mỗi", selection: Binding(
                         get: { store.settings.rotationInterval },
-                        set: { newVal in
-                            store.updateSettings { $0.rotationInterval = newVal }
-                        }
+                        set: { newVal in store.updateSettings { $0.rotationInterval = newVal } }
                     )) {
                         ForEach(RotationInterval.allCases) { interval in
                             Text(interval.title).tag(interval)
                         }
                     }
 
-                    Picker("Hiển thị nhóm từ", selection: Binding(
-                        get: { store.settings.filterMode },
-                        set: { newVal in
-                            store.updateSettings { $0.filterMode = newVal }
-                        }
-                    )) {
-                        ForEach(WidgetFilterMode.allCases) { mode in
-                            Text("\(mode.title) (\(store.count(for: mode)))").tag(mode)
-                        }
-                    }
-
                     Picker("Thứ tự", selection: Binding(
                         get: { store.settings.rotationOrder },
-                        set: { newVal in
-                            store.updateSettings { $0.rotationOrder = newVal }
-                        }
+                        set: { newVal in store.updateSettings { $0.rotationOrder = newVal } }
                     )) {
                         ForEach(RotationOrder.allCases) { order in
                             Text(order.title).tag(order)
                         }
                     }
-
-                    if store.activePoolCount == 0 {
-                        Label("Nhóm \"\(store.settings.filterMode.title)\" hiện chưa có từ — Widget sẽ tạm hiển thị từ các nhóm khác.", systemImage: "info.circle")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                    }
                 }
 
-                // 2. Clean Appearance Controls
+                // 3. Appearance
                 Section("Giao diện Widget") {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Màu nền")
@@ -91,26 +139,20 @@ struct SettingsView: View {
 
                     Toggle("Hiển thị phiên âm IPA", isOn: Binding(
                         get: { store.settings.showPhonetic },
-                        set: { newVal in
-                            store.updateSettings { $0.showPhonetic = newVal }
-                        }
+                        set: { newVal in store.updateSettings { $0.showPhonetic = newVal } }
                     ))
 
                     Toggle("Hiển thị giải thích ngắn", isOn: Binding(
                         get: { store.settings.showDetail },
-                        set: { newVal in
-                            store.updateSettings { $0.showDetail = newVal }
-                        }
+                        set: { newVal in store.updateSettings { $0.showDetail = newVal } }
                     ))
                 }
 
-                // 3. Unlock / Shortcuts Automation (Collapsed guide to keep UI clean)
+                // 4. Unlock / Shortcuts
                 Section("Đổi từ khi mở khoá / mở App") {
                     Toggle("Đổi từ mỗi khi mở App", isOn: Binding(
                         get: { store.settings.rotateOnAppOpen },
-                        set: { newVal in
-                            store.updateSettings { $0.rotateOnAppOpen = newVal }
-                        }
+                        set: { newVal in store.updateSettings { $0.rotateOnAppOpen = newVal } }
                     ))
 
                     DisclosureGroup("Cách tự đổi bằng Phím tắt iOS") {
@@ -125,7 +167,7 @@ struct SettingsView: View {
                     }
                 }
 
-                // 4. Sync Status & Maintenance
+                // 5. Sync & Maintenance
                 Section("Đồng bộ & Dữ liệu") {
                     HStack {
                         Text("Kết nối Widget")
@@ -143,7 +185,13 @@ struct SettingsView: View {
                     Button {
                         store.forceSyncWidgetNow()
                     } label: {
-                        Label("Đồng bộ lại Widget ngay", systemImage: "arrow.clockwise")
+                        Label("Đồng bộ Widget ngay", systemImage: "arrow.clockwise")
+                    }
+
+                    Button {
+                        store.removeDuplicatesNow()
+                    } label: {
+                        Label("Dọn từ trùng lặp", systemImage: "sparkles")
                     }
 
                     DisclosureGroup("Hướng dẫn thêm Widget ra màn hình") {

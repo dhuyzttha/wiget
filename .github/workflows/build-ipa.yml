@@ -54,13 +54,36 @@ jobs:
             exit 1
           fi
 
-          # Create concrete entitlements plist with both App Group and Shared Keychain
-          # so Sideloadly, AltStore, SideStore, ESign, and TrollStore preserve & resign them properly.
-          cat << 'EOF' > build/shared_entitlements.plist
+          cat << 'EOF' > build/app_entitlements.plist
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
+          	<key>application-identifier</key>
+          	<string>0000000000.com.vocabwidget.app</string>
+          	<key>com.apple.developer.team-identifier</key>
+          	<string>0000000000</string>
+          	<key>com.apple.security.application-groups</key>
+          	<array>
+          		<string>group.com.vocabwidget.app</string>
+          	</array>
+          	<key>keychain-access-groups</key>
+          	<array>
+          		<string>0000000000.com.vocabwidget.shared</string>
+          	</array>
+          </dict>
+          </plist>
+          EOF
+
+          cat << 'EOF' > build/ext_entitlements.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>application-identifier</key>
+          	<string>0000000000.com.vocabwidget.app.widget</string>
+          	<key>com.apple.developer.team-identifier</key>
+          	<string>0000000000</string>
           	<key>com.apple.security.application-groups</key>
           	<array>
           		<string>group.com.vocabwidget.app</string>
@@ -80,9 +103,8 @@ jobs:
           STAGED_APP="build/ipa_staging/Payload/VocabWidget.app"
           STAGED_EXT="$STAGED_APP/PlugIns/VocabWidgetExtension.appex"
 
-          # Ad-hoc sign Widget Extension first, then Main App, embedding entitlements into Mach-O
-          codesign --force --sign - --entitlements build/shared_entitlements.plist "$STAGED_EXT"
-          codesign --force --sign - --entitlements build/shared_entitlements.plist "$STAGED_APP"
+          codesign --force --sign - --entitlements build/ext_entitlements.plist "$STAGED_EXT"
+          codesign --force --sign - --entitlements build/app_entitlements.plist "$STAGED_APP"
 
           echo "=== Verifying Widget Extension Entitlements ==="
           codesign -d --entitlements - "$STAGED_EXT"
