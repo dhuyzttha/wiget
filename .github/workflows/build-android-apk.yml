@@ -1,0 +1,60 @@
+name: Build Android APK (VocabWidget)
+
+on:
+  push:
+    branches: [ android, main, master ]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Generate Release Signing Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "${{ runner.temp }}/vocabwidget-release.jks" \
+            -storetype PKCS12 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias vocabwidget \
+            -storepass vocabwidget123 \
+            -keypass vocabwidget123 \
+            -dname "CN=VocabWidget, OU=Mobile, O=VocabWidget, L=Hanoi, S=VN, C=VN"
+
+      - name: Build Release APK
+        working-directory: android-app
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/vocabwidget-release.jks
+          ANDROID_KEYSTORE_PASS: vocabwidget123
+          ANDROID_KEY_ALIAS: vocabwidget
+          ANDROID_KEY_PASS: vocabwidget123
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk VocabWidget-Android.apk
+          ls -lh VocabWidget-Android.apk
+
+      - name: Upload VocabWidget-Android.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VocabWidget-Android-APK
+          path: android-app/VocabWidget-Android.apk
+          retention-days: 30
