@@ -6,5 +6,9 @@
 	<array>
 		<string>group.com.vocabwidget.app</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.vocabwidget.shared</string>
+	</array>
 </dict>
 </plist>

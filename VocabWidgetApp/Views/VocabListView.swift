@@ -2,20 +2,20 @@ import SwiftUI
 
 struct VocabListView: View {
     @EnvironmentObject private var store: VocabStore
-    var onOpenImport: () -> Void
+    var onOpenAdd: () -> Void
 
     @State private var searchText: String = ""
     @State private var selectedFilter: ListFilter = .all
-    @State private var editingWord: VocabWord?
+    @State private var selectedWord: VocabWord?
 
     enum ListFilter: String, CaseIterable, Identifiable {
         case all = "Tất cả"
         case unmastered = "Chưa thuộc"
         case favorites = "Yêu thích"
-        case b1 = "B1"
-        case b2 = "B2"
-        case c1 = "C1"
-        case c2 = "C2"
+        case b1 = "Cấp độ B1"
+        case b2 = "Cấp độ B2"
+        case c1 = "Cấp độ C1"
+        case c2 = "Cấp độ C2"
         case custom = "Tự nhập"
 
         var id: String { rawValue }
@@ -37,100 +37,56 @@ struct VocabListView: View {
 
             guard matchesFilter else { return false }
 
-            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return true
-            }
-            let query = searchText.lowercased()
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if query.isEmpty { return true }
             return word.word.lowercased().contains(query)
                 || word.meaning.lowercased().contains(query)
-                || word.detail.lowercased().contains(query)
         }
     }
 
     var body: some View {
         NavigationStack {
             List {
+                // Clean Hero Preview of the Active Widget Word
                 Section {
-                    LiveWidgetCardPreview(
+                    CleanWidgetHeroCard(
                         word: store.currentWidgetWord,
                         settings: store.settings,
                         onSpeak: { store.speak(store.currentWidgetWord.word) },
-                        onFavorite: { store.toggleFavorite(store.currentWidgetWord) },
                         onNext: { store.nextWordNow() }
                     )
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                } header: {
-                    HStack {
-                        Text("Đang hiển thị trên Widget")
-                        Spacer()
-                        Text("Đổi mỗi \(store.settings.rotationInterval.title)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(ListFilter.allCases) { filter in
-                                Button {
-                                    selectedFilter = filter
-                                } label: {
-                                    Text(filter.rawValue)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            selectedFilter == filter
-                                                ? Color.accentColor
-                                                : Color(uiColor: .secondarySystemFill)
-                                        )
-                                        .foregroundColor(selectedFilter == filter ? .black : .primary)
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
 
+                // Minimalist Word List
                 Section {
                     if filteredWords.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "text.book.closed")
-                                .font(.largeTitle)
+                                .font(.title)
                                 .foregroundColor(.secondary)
-                            Text("Chưa có từ vựng nào")
-                                .font(.headline)
-                            Text("Nhập file .txt, gõ trực tiếp hoặc tải bộ từ B1–C2 ngay.")
-                                .font(.subheadline)
+                            Text("Chưa có từ nào trong mục này")
+                                .font(.subheadline.weight(.medium))
                                 .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
                             Button("Thêm từ vựng") {
-                                onOpenImport()
+                                onOpenAdd()
                             }
                             .buttonStyle(.borderedProminent)
-                            .padding(.top, 4)
+                            .controlSize(.small)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 28)
+                        .padding(.vertical, 24)
                     } else {
                         ForEach(filteredWords) { word in
-                            VocabRowView(
+                            MinimalVocabRow(
                                 word: word,
-                                isOnWidget: store.currentWidgetWord.id == word.id,
-                                onSpeak: { store.speak(word.word) },
-                                onPin: { store.pinToWidget(word) }
+                                isOnWidget: store.currentWidgetWord.id == word.id
                             )
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                editingWord = word
+                                selectedWord = word
                             }
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 Button {
@@ -138,17 +94,10 @@ struct VocabListView: View {
                                 } label: {
                                     Label(
                                         word.isMastered ? "Học lại" : "Đã thuộc",
-                                        systemImage: word.isMastered ? "arrow.uturn.backward" : "checkmark.circle.fill"
+                                        systemImage: word.isMastered ? "arrow.uturn.backward" : "checkmark"
                                     )
                                 }
                                 .tint(word.isMastered ? .orange : .green)
-
-                                Button {
-                                    store.toggleFavorite(word)
-                                } label: {
-                                    Label("Yêu thích", systemImage: word.isFavorite ? "star.slash" : "star.fill")
-                                }
-                                .tint(.yellow)
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
@@ -160,31 +109,58 @@ struct VocabListView: View {
                         }
                     }
                 } header: {
-                    Text("Kho từ của bạn (\(filteredWords.count)/\(store.words.count))")
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("VocabWidget")
-            .searchable(text: $searchText, prompt: "Tìm từ tiếng Anh hoặc nghĩa tiếng Việt")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        onOpenImport()
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
+                    HStack {
+                        Text("Kho từ (\(filteredWords.count))")
+                        Spacer()
+                        Menu {
+                            ForEach(ListFilter.allCases) { filter in
+                                Button {
+                                    selectedFilter = filter
+                                } label: {
+                                    if selectedFilter == filter {
+                                        Label(filter.rawValue, systemImage: "checkmark")
+                                    } else {
+                                        Text(filter.rawValue)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(selectedFilter.rawValue)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                        }
                     }
                 }
             }
-            .sheet(item: $editingWord) { word in
-                EditWordSheet(word: word) { updated in
-                    store.updateWord(updated)
+            .listStyle(.insetGrouped)
+            .navigationTitle("Từ vựng")
+            .searchable(text: $searchText, prompt: "Tìm từ hoặc nghĩa...")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: onOpenAdd) {
+                        Image(systemName: "plus")
+                            .fontWeight(.semibold)
+                    }
                 }
+            }
+            .sheet(item: $selectedWord) { word in
+                WordDetailSheet(
+                    word: word,
+                    isOnWidget: store.currentWidgetWord.id == word.id,
+                    onSpeak: { store.speak($0) },
+                    onPin: { store.pinToWidget($0) },
+                    onSave: { store.updateWord($0) },
+                    onDelete: { store.deleteWord($0) }
+                )
             }
             .onChange(of: store.highlightedWordID) { newID in
                 if let id = newID,
                    let match = store.words.first(where: { $0.id == id }) {
-                    editingWord = match
+                    selectedWord = match
                     store.highlightedWordID = nil
                 }
             }
@@ -192,50 +168,29 @@ struct VocabListView: View {
     }
 }
 
-private struct LiveWidgetCardPreview: View {
+private struct CleanWidgetHeroCard: View {
     let word: VocabWord
     let settings: WidgetSettings
     let onSpeak: () -> Void
-    let onFavorite: () -> Void
     let onNext: () -> Void
 
     private var theme: WidgetTheme { settings.theme }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(word.level.rawValue)
-                    .font(.caption2.bold())
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(word.level.badgeColor)
-                    .clipShape(Capsule())
-
-                if settings.showPhonetic && !word.phonetic.isEmpty {
-                    Text(word.phonetic)
-                        .font(.caption)
-                        .foregroundColor(theme.secondaryTextColor)
-                }
+            HStack {
+                Text("\(word.level.rawValue) · \(settings.rotationInterval.title)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(theme.secondaryTextColor)
 
                 Spacer()
 
                 Button(action: onSpeak) {
-                    Image(systemName: "speaker.wave.2.fill")
-                        .font(.caption)
-                        .foregroundColor(theme.wordColor.opacity(0.9))
+                    Image(systemName: "speaker.wave.2")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(theme.wordColor.opacity(0.85))
                         .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(theme == .pureLight ? 0.6 : 0.12))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-
-                Button(action: onFavorite) {
-                    Image(systemName: word.isFavorite ? "star.fill" : "star")
-                        .font(.caption)
-                        .foregroundColor(word.isFavorite ? .yellow : theme.secondaryTextColor)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(theme == .pureLight ? 0.6 : 0.12))
+                        .background(Color.white.opacity(theme == .pureLight ? 0.55 : 0.10))
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -247,9 +202,9 @@ private struct LiveWidgetCardPreview: View {
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundColor(theme.wordColor)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 11)
                     .frame(height: 30)
-                    .background(Color.white.opacity(theme == .pureLight ? 0.6 : 0.14))
+                    .background(Color.white.opacity(theme == .pureLight ? 0.55 : 0.12))
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -259,25 +214,28 @@ private struct LiveWidgetCardPreview: View {
                 Text(word.word)
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .foregroundColor(theme.wordColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
                 if !word.partOfSpeech.isEmpty {
                     Text("(\(word.partOfSpeech))")
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline)
                         .foregroundColor(theme.secondaryTextColor)
                 }
             }
 
             Text(word.meaning)
-                .font(.headline.bold())
+                .font(.headline.weight(.bold))
                 .foregroundColor(theme.meaningColor)
 
             if settings.showDetail && !word.detail.isEmpty {
                 Text(word.detail)
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundColor(theme.detailColor)
-                    .lineLimit(3)
+                    .lineLimit(2)
             }
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             LinearGradient(
@@ -287,113 +245,127 @@ private struct LiveWidgetCardPreview: View {
             )
         )
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
     }
 }
 
-private struct VocabRowView: View {
+private struct MinimalVocabRow: View {
     let word: VocabWord
     let isOnWidget: Bool
-    let onSpeak: () -> Void
-    let onPin: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(word.word)
-                        .font(.headline)
+                        .font(.body.weight(.semibold))
                         .strikethrough(word.isMastered, color: .secondary)
                         .foregroundColor(word.isMastered ? .secondary : .primary)
 
                     if !word.partOfSpeech.isEmpty {
                         Text("(\(word.partOfSpeech))")
-                            .font(.caption.weight(.medium))
+                            .font(.caption)
                             .foregroundColor(.secondary)
-                    }
-
-                    Text(word.level.rawValue)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(word.level.badgeColor)
-                        .clipShape(Capsule())
-
-                    if word.isFavorite {
-                        Image(systemName: "star.fill")
-                            .font(.caption2)
-                            .foregroundColor(.yellow)
-                    }
-
-                    if isOnWidget {
-                        Image(systemName: "rectangle.grid.2x2.fill")
-                            .font(.caption2)
-                            .foregroundColor(.accentColor)
                     }
                 }
 
                 Text(word.meaning)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.accentColor)
-
-                if !word.detail.isEmpty {
-                    Text(word.detail)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                }
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
 
-            Spacer(minLength: 4)
+            Spacer()
 
-            VStack(spacing: 10) {
-                Button(action: onSpeak) {
-                    Image(systemName: "speaker.wave.2")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+            HStack(spacing: 8) {
+                if word.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.caption2)
+                        .foregroundColor(.yellow)
                 }
-                .buttonStyle(.plain)
 
-                Button(action: onPin) {
-                    Image(systemName: isOnWidget ? "pin.fill" : "pin")
-                        .font(.subheadline)
-                        .foregroundColor(isOnWidget ? .accentColor : .secondary)
+                if isOnWidget {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 7, height: 7)
                 }
-                .buttonStyle(.plain)
+
+                Text(word.level.rawValue)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(word.level.badgeColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(word.level.badgeColor.opacity(0.14))
+                    .clipShape(Capsule())
             }
-            .padding(.top, 2)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
     }
 }
 
-private struct EditWordSheet: View {
+private struct WordDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: VocabWord
+    let isOnWidget: Bool
+    let onSpeak: (String) -> Void
+    let onPin: (VocabWord) -> Void
     let onSave: (VocabWord) -> Void
+    let onDelete: (VocabWord) -> Void
 
-    init(word: VocabWord, onSave: @escaping (VocabWord) -> Void) {
+    init(
+        word: VocabWord,
+        isOnWidget: Bool,
+        onSpeak: @escaping (String) -> Void,
+        onPin: @escaping (VocabWord) -> Void,
+        onSave: @escaping (VocabWord) -> Void,
+        onDelete: @escaping (VocabWord) -> Void
+    ) {
         self._draft = State(initialValue: word)
+        self.isOnWidget = isOnWidget
+        self.onSpeak = onSpeak
+        self.onPin = onPin
         self.onSave = onSave
+        self.onDelete = onDelete
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Thông tin từ vựng") {
+                Section {
+                    HStack {
+                        Button {
+                            onSpeak(draft.word)
+                        } label: {
+                            Label("Phát âm", systemImage: "speaker.wave.2.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            onPin(draft)
+                            dismiss()
+                        } label: {
+                            Label(isOnWidget ? "Đang hiện" : "Đưa lên Widget", systemImage: "pin.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                }
+
+                Section("Nội dung") {
                     TextField("Từ tiếng Anh", text: $draft.word)
                         .autocorrectionDisabled()
                     TextField("Loại từ (vd: adj., n., v.)", text: $draft.partOfSpeech)
                         .autocorrectionDisabled()
-                    TextField("Phiên âm IPA (tuỳ chọn)", text: $draft.phonetic)
+                    TextField("Phiên âm IPA", text: $draft.phonetic)
                         .autocorrectionDisabled()
                     TextField("Nghĩa tiếng Việt", text: $draft.meaning)
-                    TextField("Giải thích / Ví dụ (tuỳ chọn)", text: $draft.detail, axis: .vertical)
+                    TextField("Giải thích ngắn", text: $draft.detail, axis: .vertical)
                         .lineLimit(2...4)
                 }
 
-                Section("Phân loại & Trạng thái") {
+                Section {
                     Picker("Cấp độ", selection: $draft.level) {
                         ForEach(CEFRLevel.allCases) { level in
                             Text(level.displayTitle).tag(level)
@@ -402,12 +374,21 @@ private struct EditWordSheet: View {
                     Toggle("Yêu thích", isOn: $draft.isFavorite)
                     Toggle("Đã thuộc", isOn: $draft.isMastered)
                 }
+
+                Section {
+                    Button(role: .destructive) {
+                        onDelete(draft)
+                        dismiss()
+                    } label: {
+                        Label("Xoá từ này", systemImage: "trash")
+                    }
+                }
             }
-            .navigationTitle("Chỉnh sửa từ")
+            .navigationTitle(draft.word)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Huỷ") { dismiss() }
+                    Button("Đóng") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Lưu") {

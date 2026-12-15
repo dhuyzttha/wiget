@@ -7,9 +7,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // MARK: - 1. Time-based Rotation (Priority)
-                Section {
-                    Picker("Tự động đổi từ sau mỗi", selection: Binding(
+                // 1. Time-based Rotation (Priority)
+                Section("Lịch đổi từ trên Widget") {
+                    Picker("Đổi từ sau mỗi", selection: Binding(
                         get: { store.settings.rotationInterval },
                         set: { newVal in
                             store.updateSettings { $0.rotationInterval = newVal }
@@ -20,7 +20,18 @@ struct SettingsView: View {
                         }
                     }
 
-                    Picker("Thứ tự hiển thị", selection: Binding(
+                    Picker("Hiển thị nhóm từ", selection: Binding(
+                        get: { store.settings.filterMode },
+                        set: { newVal in
+                            store.updateSettings { $0.filterMode = newVal }
+                        }
+                    )) {
+                        ForEach(WidgetFilterMode.allCases) { mode in
+                            Text("\(mode.title) (\(store.count(for: mode)))").tag(mode)
+                        }
+                    }
+
+                    Picker("Thứ tự", selection: Binding(
                         get: { store.settings.rotationOrder },
                         set: { newVal in
                             store.updateSettings { $0.rotationOrder = newVal }
@@ -31,68 +42,52 @@ struct SettingsView: View {
                         }
                     }
 
-                    Picker("Nguồn từ cho Widget", selection: Binding(
-                        get: { store.settings.filterMode },
-                        set: { newVal in
-                            store.updateSettings { $0.filterMode = newVal }
-                        }
-                    )) {
-                        ForEach(WidgetFilterMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
+                    if store.activePoolCount == 0 {
+                        Label("Nhóm \"\(store.settings.filterMode.title)\" hiện chưa có từ — Widget sẽ tạm hiển thị từ các nhóm khác.", systemImage: "info.circle")
+                            .font(.caption)
+                            .foregroundColor(.orange)
                     }
-
-                    Button {
-                        store.nextWordNow()
-                    } label: {
-                        Label("Đổi sang từ tiếp theo ngay", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                } header: {
-                    Text("Đổi từ theo thời gian (Ưu tiên)")
-                } footer: {
-                    Text("WidgetKit tự lập lịch sẵn 24 mốc thời gian liên tiếp cho cả Màn hình chính (2x2, 2x4) và Màn hình khoá mà không tốn pin. Đang có \(store.activePoolCount) từ trong bộ lọc hiện tại.")
                 }
 
-                // MARK: - 2. Rotate on Unlock / App Open + Shortcuts Guide
-                Section {
-                    Toggle("Đổi từ mỗi khi mở ứng dụng", isOn: Binding(
-                        get: { store.settings.rotateOnAppOpen },
-                        set: { newVal in
-                            store.updateSettings { $0.rotateOnAppOpen = newVal }
-                        }
-                    ))
+                // 2. Clean Appearance Controls
+                Section("Giao diện Widget") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Màu nền")
+                            .font(.subheadline)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("Mẹo tự đổi từ khi mở khoá / mở app bất kỳ", systemImage: "sparkles")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.accentColor)
-                        Text("Do giới hạn bảo mật của iOS, ứng dụng không thể tự chạy nền ngay khoảnh khắc mở Face ID. Tuy nhiên VocabWidget đã tích hợp sẵn lệnh cho Apple Phím tắt (Shortcuts):")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text("1. Mở app Phím tắt (Shortcuts) → tab Tự động hoá → bấm +")
-                            .font(.caption)
-                        Text("2. Chọn sự kiện (vd: Khi mở ứng dụng Zalo/Facebook/Safari hoặc Khi thức dậy) → chọn Chạy ngay lập tức.")
-                            .font(.caption)
-                        Text("3. Chọn hành động: VocabWidget → \"Đổi từ vựng tiếp theo\".")
-                            .font(.caption)
+                        HStack(spacing: 14) {
+                            ForEach(WidgetTheme.allCases) { theme in
+                                let isSelected = store.settings.theme == theme
+                                Button {
+                                    store.updateSettings { $0.theme = theme }
+                                } label: {
+                                    ZStack {
+                                        Circle()
+                                            .fill(
+                                                LinearGradient(
+                                                    colors: theme.backgroundGradient,
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                )
+                                            )
+                                            .frame(width: 38, height: 38)
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(theme.meaningColor, lineWidth: isSelected ? 3 : 1)
+                                            )
+
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption.bold())
+                                                .foregroundColor(theme == .pureLight ? .black : .white)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                     .padding(.vertical, 4)
-                } header: {
-                    Text("Đổi từ sau khi mở khoá / Phím tắt iOS")
-                }
-
-                // MARK: - 3. Widget Appearance & Live Previews
-                Section {
-                    Picker("Chủ đề màu Widget", selection: Binding(
-                        get: { store.settings.theme },
-                        set: { newVal in
-                            store.updateSettings { $0.theme = newVal }
-                        }
-                    )) {
-                        ForEach(WidgetTheme.allCases) { theme in
-                            Text(theme.title).tag(theme)
-                        }
-                    }
 
                     Toggle("Hiển thị phiên âm IPA", isOn: Binding(
                         get: { store.settings.showPhonetic },
@@ -101,53 +96,64 @@ struct SettingsView: View {
                         }
                     ))
 
-                    Toggle("Hiển thị câu giải thích", isOn: Binding(
+                    Toggle("Hiển thị giải thích ngắn", isOn: Binding(
                         get: { store.settings.showDetail },
                         set: { newVal in
                             store.updateSettings { $0.showDetail = newVal }
                         }
                     ))
-
-                    WidgetGalleryPreviewRow(
-                        word: store.currentWidgetWord,
-                        settings: store.settings
-                    )
-                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-                } header: {
-                    Text("Giao diện & Xem trước Widget")
                 }
 
-                // MARK: - 4. How to Add Widgets
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("• Màn hình chính (2x2 hoặc 2x4): Nhấn giữ khoảng trống trên màn hình → bấm Sửa (+) → tìm \"VocabWidget\" → chọn cỡ Nhỏ (2x2) hoặc Vừa (2x4).")
-                            .font(.caption)
-                        Text("• Màn hình khoá: Nhấn giữ màn hình khoá → Tuỳ chỉnh → Màn hình khoá → bấm vào khung Widget dưới đồng hồ → chọn \"VocabWidget\".")
-                            .font(.caption)
+                // 3. Unlock / Shortcuts Automation (Collapsed guide to keep UI clean)
+                Section("Đổi từ khi mở khoá / mở App") {
+                    Toggle("Đổi từ mỗi khi mở App", isOn: Binding(
+                        get: { store.settings.rotateOnAppOpen },
+                        set: { newVal in
+                            store.updateSettings { $0.rotateOnAppOpen = newVal }
+                        }
+                    ))
+
+                    DisclosureGroup("Cách tự đổi bằng Phím tắt iOS") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("1. Mở app Phím tắt (Shortcuts) → Tự động hoá → bấm +.")
+                            Text("2. Chọn sự kiện (vd: Khi mở Zalo/Safari hoặc Khi thức dậy) → Chạy ngay lập tức.")
+                            Text("3. Chọn VocabWidget → \"Đổi từ vựng tiếp theo\".")
+                        }
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 4)
                     }
-                    .foregroundColor(.secondary)
-                    .padding(.vertical, 4)
-                } header: {
-                    Text("Hướng dẫn đưa ra màn hình")
                 }
 
-                // MARK: - 5. Sync Diagnostics & Danger Zone
-                Section {
+                // 4. Sync Status & Maintenance
+                Section("Đồng bộ & Dữ liệu") {
                     HStack {
-                        Text("App Group đồng bộ")
+                        Text("Kết nối Widget")
                         Spacer()
-                        Text(AppGroupHelper.containerURL != nil ? "Đã kết nối" : "Chế độ cục bộ")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(AppGroupHelper.containerURL != nil ? .green : .orange)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(store.syncStatus.isSynced ? Color.green : Color.orange)
+                                .frame(width: 8, height: 8)
+                            Text(store.syncStatus.label)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(store.syncStatus.isSynced ? .green : .orange)
+                        }
                     }
-                    HStack {
-                        Text("Mã Group")
-                        Spacer()
-                        Text(AppGroupHelper.resolvedGroupID)
-                            .font(.caption2.monospaced())
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+
+                    Button {
+                        store.forceSyncWidgetNow()
+                    } label: {
+                        Label("Đồng bộ lại Widget ngay", systemImage: "arrow.clockwise")
+                    }
+
+                    DisclosureGroup("Hướng dẫn thêm Widget ra màn hình") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("• Màn hình chính (2x2 hoặc 2x4): Nhấn giữ màn hình → bấm Sửa (+) → tìm VocabWidget.")
+                            Text("• Màn hình khoá: Nhấn giữ màn hình khoá → Tuỳ chỉnh → bấm khung Widget dưới đồng hồ → chọn VocabWidget.")
+                        }
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 4)
                     }
 
                     Button(role: .destructive) {
@@ -155,13 +161,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Xoá toàn bộ từ vựng", systemImage: "trash")
                     }
-                } header: {
-                    Text("Hệ thống & Dữ liệu")
                 }
             }
-            .navigationTitle("Cài đặt Widget")
+            .navigationTitle("Widget")
             .confirmationDialog(
-                "Xoá tất cả \(store.words.count) từ vựng?",
+                "Xoá toàn bộ \(store.words.count) từ vựng?",
                 isPresented: $showClearConfirm,
                 titleVisibility: .visible
             ) {
@@ -169,90 +173,6 @@ struct SettingsView: View {
                     store.clearAllWords()
                 }
                 Button("Huỷ", role: .cancel) {}
-            }
-        }
-    }
-}
-
-private struct WidgetGalleryPreviewRow: View {
-    let word: VocabWord
-    let settings: WidgetSettings
-    private var theme: WidgetTheme { settings.theme }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Xem trước: 2x2 & Màn hình khoá")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
-
-            HStack(spacing: 12) {
-                // 2x2 Preview
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(word.level.rawValue)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(word.level.badgeColor)
-                        .clipShape(Capsule())
-                    Spacer()
-                    Text(word.word)
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundColor(theme.wordColor)
-                        .lineLimit(1)
-                    if !word.partOfSpeech.isEmpty {
-                        Text("(\(word.partOfSpeech))")
-                            .font(.system(size: 10))
-                            .foregroundColor(theme.secondaryTextColor)
-                    }
-                    Text(word.meaning)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(theme.meaningColor)
-                        .lineLimit(2)
-                }
-                .padding(12)
-                .frame(width: 132, height: 132, alignment: .topLeading)
-                .background(
-                    LinearGradient(
-                        colors: theme.backgroundGradient,
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                // Lock Screen Preview
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Màn hình khoá")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
-                    Spacer(minLength: 4)
-                    Text(word.formattedHeadword)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(word.meaning)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.92))
-                        .lineLimit(1)
-                    if settings.showDetail && !word.detail.isEmpty {
-                        Text(word.detail)
-                            .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.75))
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, minHeight: 132, maxHeight: 132, alignment: .topLeading)
-                .background(
-                    LinearGradient(
-                        colors: [Color(red: 0.05, green: 0.07, blue: 0.12), Color(red: 0.12, green: 0.16, blue: 0.28)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
     }

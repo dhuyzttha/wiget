@@ -30,7 +30,7 @@ jobs:
           xcodegen generate
           ls -la VocabWidget.xcodeproj
 
-      - name: Build Unsigned iOS App & Widget Extension
+      - name: Build iOS App & Widget Extension
         run: |
           xcodebuild \
             -project VocabWidget.xcodeproj \
@@ -44,20 +44,50 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Package VocabWidget.ipa
+      - name: Embed App Group & Keychain Entitlements (Ad-Hoc Sign) and Package IPA
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VocabWidget.app"
-          if [ ! -d "$APP_PATH" ]; then
-            echo "ERROR: VocabWidget.app not found!"
+          EXT_PATH="$APP_PATH/PlugIns/VocabWidgetExtension.appex"
+
+          if [ ! -d "$APP_PATH" ] || [ ! -d "$EXT_PATH" ]; then
+            echo "ERROR: VocabWidget.app or VocabWidgetExtension.appex not found!"
             exit 1
           fi
 
-          echo "Checking embedded Widget Extension..."
-          ls -la "$APP_PATH/PlugIns/"
+          # Create concrete entitlements plist with both App Group and Shared Keychain
+          # so Sideloadly, AltStore, SideStore, ESign, and TrollStore preserve & resign them properly.
+          cat << 'EOF' > build/shared_entitlements.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>com.apple.security.application-groups</key>
+          	<array>
+          		<string>group.com.vocabwidget.app</string>
+          	</array>
+          	<key>keychain-access-groups</key>
+          	<array>
+          		<string>0000000000.com.vocabwidget.shared</string>
+          	</array>
+          </dict>
+          </plist>
+          EOF
 
           rm -rf build/ipa_staging
           mkdir -p build/ipa_staging/Payload
           cp -R "$APP_PATH" build/ipa_staging/Payload/VocabWidget.app
+
+          STAGED_APP="build/ipa_staging/Payload/VocabWidget.app"
+          STAGED_EXT="$STAGED_APP/PlugIns/VocabWidgetExtension.appex"
+
+          # Ad-hoc sign Widget Extension first, then Main App, embedding entitlements into Mach-O
+          codesign --force --sign - --entitlements build/shared_entitlements.plist "$STAGED_EXT"
+          codesign --force --sign - --entitlements build/shared_entitlements.plist "$STAGED_APP"
+
+          echo "=== Verifying Widget Extension Entitlements ==="
+          codesign -d --entitlements - "$STAGED_EXT"
+          echo "=== Verifying Main App Entitlements ==="
+          codesign -d --entitlements - "$STAGED_APP"
 
           cd build/ipa_staging
           zip -r -y ../VocabWidget.ipa Payload

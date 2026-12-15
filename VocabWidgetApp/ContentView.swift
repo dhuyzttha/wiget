@@ -7,42 +7,35 @@ struct ContentView: View {
     var body: some View {
         ZStack(alignment: .top) {
             TabView(selection: $selectedTab) {
-                VocabListView(onOpenImport: { selectedTab = 1 })
+                VocabListView(onOpenAdd: { selectedTab = 1 })
                     .tabItem {
-                        Label("Từ vựng", systemImage: "books.vertical.fill")
+                        Label("Từ vựng", systemImage: "books.vertical")
                     }
                     .tag(0)
 
-                ImportVocabView()
+                AddVocabView()
                     .tabItem {
-                        Label("Nhập từ", systemImage: "plus.circle.fill")
+                        Label("Thêm từ", systemImage: "plus.circle")
                     }
                     .tag(1)
 
-                OnlineCEFRView()
-                    .tabItem {
-                        Label("Kho B1–C2", systemImage: "globe")
-                    }
-                    .tag(2)
-
                 SettingsView()
                     .tabItem {
-                        Label("Widget", systemImage: "rectangle.grid.2x2.fill")
+                        Label("Widget", systemImage: "rectangle.grid.2x2")
                     }
-                    .tag(3)
+                    .tag(2)
             }
-            .tint(Color(red: 0.96, green: 0.76, blue: 0.22))
+            .tint(Color(red: 0.94, green: 0.72, blue: 0.18))
 
             if let toast = store.toastMessage {
                 Text(toast)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .background(Color.black.opacity(0.75), in: Capsule())
-                    .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-                    .padding(.top, 10)
+                    .background(Color.black.opacity(0.82), in: Capsule())
+                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+                    .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(99)
             }

@@ -21,7 +21,15 @@ final class VocabStore: ObservableObject {
     }
 
     var activePoolCount: Int {
-        VocabStorage.shared.filteredWords(from: words, filterMode: settings.filterMode).count
+        VocabStorage.shared.exactFilteredWords(from: words, filterMode: settings.filterMode).count
+    }
+
+    var syncStatus: SyncChannelStatus {
+        VocabStorage.shared.syncStatus
+    }
+
+    func count(for filterMode: WidgetFilterMode) -> Int {
+        VocabStorage.shared.exactFilteredWords(from: words, filterMode: filterMode).count
     }
 
     func reloadFromStorage() {
@@ -34,20 +42,35 @@ final class VocabStore: ObservableObject {
     }
 
     func updateSettings(_ mutation: (inout WidgetSettings) -> Void) {
+        let previousFilter = settings.filterMode
         mutation(&settings)
+
+        // When user changes the Widget filter mode, immediately pick a word from the new filter pool
+        if settings.filterMode != previousFilter {
+            let newPool = VocabStorage.shared.exactFilteredWords(from: words, filterMode: settings.filterMode)
+            if let picked = newPool.first {
+                settings.currentWordID = picked.id
+                settings.manualSeed &+= 1
+                settings.lastRotatedAt = Date()
+            } else {
+                settings.currentWordID = nil
+                showToast("Chưa có từ thuộc nhóm \"\(settings.filterMode.title)\" — hãy nạp thêm")
+            }
+        }
+
         saveSettings()
     }
 
     @discardableResult
     func addWords(_ newWords: [VocabWord], skipDuplicates: Bool = true) -> Int {
-        let added = VocabStorage.shared.upsertWords(newWords, skipDuplicates: skipDuplicates)
+        let result = VocabStorage.shared.upsertWords(newWords, skipDuplicates: skipDuplicates)
         reloadFromStorage()
-        if added > 0 {
-            showToast("Đã thêm \(added) từ vựng mới")
+        if result.addedCount > 0 {
+            showToast("Đã thêm \(result.addedCount) từ & cập nhật Widget")
         } else {
             showToast("Các từ này đã tồn tại trong danh sách")
         }
-        return added
+        return result.addedCount
     }
 
     func updateWord(_ updated: VocabWord) {
@@ -61,16 +84,6 @@ final class VocabStore: ObservableObject {
     func deleteWord(_ word: VocabWord) {
         words.removeAll { $0.id == word.id }
         if settings.currentWordID == word.id {
-            settings.currentWordID = nil
-            VocabStorage.shared.saveSettings(settings, reloadWidget: false)
-        }
-        VocabStorage.shared.saveWords(words)
-    }
-
-    func deleteWords(at offsets: IndexSet, in subset: [VocabWord]) {
-        let idsToDelete = Set(offsets.map { subset[$0].id })
-        words.removeAll { idsToDelete.contains($0.id) }
-        if let current = settings.currentWordID, idsToDelete.contains(current) {
             settings.currentWordID = nil
             VocabStorage.shared.saveSettings(settings, reloadWidget: false)
         }
@@ -97,6 +110,7 @@ final class VocabStore: ObservableObject {
 
     func pinToWidget(_ word: VocabWord) {
         settings.currentWordID = word.id
+        settings.manualSeed &+= 1
         settings.lastRotatedAt = Date()
         saveSettings()
         showToast("Đã đưa \"\(word.word)\" lên Widget")
@@ -106,6 +120,12 @@ final class VocabStore: ObservableObject {
         let next = VocabStorage.shared.advanceToNextWord()
         reloadFromStorage()
         showToast("Đã đổi sang: \(next.word)")
+    }
+
+    func forceSyncWidgetNow() {
+        VocabStorage.shared.saveWords(words, reloadWidget: false)
+        VocabStorage.shared.saveSettings(settings, reloadWidget: true)
+        showToast("Đã đồng bộ lại Widget")
     }
 
     func handleAppBecameActive() {
